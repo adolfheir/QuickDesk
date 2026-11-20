@@ -144,3 +144,9 @@ IPv6 可用主机名及其 AAAA 记录接入，也可在客户端和 STUN/TURN �
 Remoting 的 `codex/macos-hevc` 基于公开的 `v1.0.4` 提供了 VideoToolbox 收发、按协商级别缩放、RTP 协商和编码统计。双方能力兼容时选择 H.265，协商时可退回现有编码。Apple Silicon 已完成本机硬件往返验证，覆盖分辨率变更和关键帧。
 
 完整 Chromium 构建需要按标签的 DEPS 同步工具和依赖，并启用 `proprietary_codecs=true enable_hevc_parser_and_hw_decoder=true rtc_use_h265=true`。公开源码的主控产物是独立 CLI。QuickDesk 桌面包使用 Native Messaging 主控，需要对应的构建源码或匹配的发布产物。取得兼容产物后，可用 CMake 的 `QUICKDESK_REMOTING_PACKAGE_URL` 指向平台归档进行装包和两端会话验收。
+
+## 7. 桌面剪贴板手动同步
+
+远控悬浮菜单提供「发送本机剪贴板」和「接收远端剪贴板」。两端桌面应用均需支持该功能。操作读取来源端当前的纯文本或图片，图片以 PNG 传输，目标端写入并读取确认后显示成功。单次内容上限为 16 MiB，图片最多 3200 万像素。文件管理器里的文件继续走文件传输。
+
+手动同步复用已有远控会话的扩展通道。Qt 两端用每次操作独立的密钥保护剪贴板内容，即使被控端扩展回包被发给其他连接，对方也无法读取该内容。信令服务和 Remoting 预编译包不需要更新。
