@@ -225,7 +225,7 @@ fi
 # Frameworks - remove unnecessary styles and components
 rm -rf "$frameworks_dir/QtVirtualKeyboard.framework"
 rm -rf "$frameworks_dir/QtVirtualKeyboardSettings.framework"
-rm -rf "$frameworks_dir/QtSvg.framework"
+# Keep QtSvg: the packaged QtQuickVectorImage frameworks link against it.
 rm -rf "$frameworks_dir/QtQuickControls2FluentWinUI3StyleImpl.framework"
 rm -rf "$frameworks_dir/QtQuickControls2Fusion.framework"
 rm -rf "$frameworks_dir/QtQuickControls2FusionStyleImpl.framework"
