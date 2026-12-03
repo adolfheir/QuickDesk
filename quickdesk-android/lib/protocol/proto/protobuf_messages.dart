@@ -149,30 +149,39 @@ Uint8List encodeVideoLayout(VideoLayoutMsg layout) => concatBytes([
 Uint8List encodeControlMessage({
   ClipboardEventMsg? clipboardEvent,
   int? targetFramerate,
+  bool? allowAdaptiveResolution,
   int? preferredMinBitrateBps,
   ClientResolutionMsg? clientResolution,
   bool? audioControlEnable,
   String? capabilities,
   VideoLayoutMsg? videoLayout,
-}) => concatBytes([
-  if (clipboardEvent != null)
-    lengthDelimitedField(1, encodeClipboardEvent(clipboardEvent)),
-  if (clientResolution != null)
-    lengthDelimitedField(2, encodeClientResolution(clientResolution)),
-  if (targetFramerate != null)
-    lengthDelimitedField(
-      3,
-      concatBytes([varintField(1, true), varintField(5, targetFramerate)]),
-    ),
-  if (preferredMinBitrateBps != null)
-    lengthDelimitedField(14, varintField(1, preferredMinBitrateBps)),
-  if (audioControlEnable != null)
-    lengthDelimitedField(5, varintField(1, audioControlEnable)),
-  if (capabilities != null)
-    lengthDelimitedField(6, lengthDelimitedField(1, capabilities)),
-  if (videoLayout != null)
-    lengthDelimitedField(10, encodeVideoLayout(videoLayout)),
-]);
+}) =>
+    concatBytes([
+      if (clipboardEvent != null)
+        lengthDelimitedField(1, encodeClipboardEvent(clipboardEvent)),
+      if (clientResolution != null)
+        lengthDelimitedField(2, encodeClientResolution(clientResolution)),
+      if (targetFramerate != null || allowAdaptiveResolution != null)
+        lengthDelimitedField(
+          3,
+          concatBytes([
+            if (targetFramerate != null) ...[
+              varintField(1, true),
+              varintField(5, targetFramerate),
+            ],
+            if (allowAdaptiveResolution != null)
+              varintField(20, allowAdaptiveResolution),
+          ]),
+        ),
+      if (preferredMinBitrateBps != null)
+        lengthDelimitedField(14, varintField(1, preferredMinBitrateBps)),
+      if (audioControlEnable != null)
+        lengthDelimitedField(5, varintField(1, audioControlEnable)),
+      if (capabilities != null)
+        lengthDelimitedField(6, lengthDelimitedField(1, capabilities)),
+      if (videoLayout != null)
+        lengthDelimitedField(10, encodeVideoLayout(videoLayout)),
+    ]);
 
 // ==================== 消息解码 ====================
 

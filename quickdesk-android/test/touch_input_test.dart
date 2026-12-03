@@ -4,6 +4,7 @@ import 'dart:io';
 import 'package:flutter/gestures.dart';
 import 'package:flutter_test/flutter_test.dart';
 
+import 'package:quickdesk_android/controller/remote/remote_display_geometry.dart';
 import 'package:quickdesk_android/controller/touch_input.dart';
 import 'package:quickdesk_android/controller/touch_pointer_router.dart';
 import 'package:quickdesk_android/protocol/datachannel_handler.dart';
@@ -133,6 +134,85 @@ void main() {
     controller.click();
     expect(channel.mouseEvents.last.x, 399);
     expect(channel.mouseEvents.last.y, 400);
+  });
+
+  test('named display geometry matches the rendered video and keeps its origin',
+      () {
+    final desktop = VideoTrackLayout()
+      ..width = 4000
+      ..height = 1440;
+    final left = VideoTrackLayout()
+      ..mediaStreamId = 'left'
+      ..width = 1920
+      ..height = 1080
+      ..positionX = -1920
+      ..positionY = 120;
+    final right = VideoTrackLayout()
+      ..mediaStreamId = 'right'
+      ..width = 1920
+      ..height = 1080;
+    RemoteDisplayGeometry? resolve(List<VideoTrackLayout> tracks) =>
+        resolveRemoteDisplayGeometry(
+          tracks,
+          renderedStreamId: 'left',
+          videoStreamIds: ['left', 'right'],
+        );
+
+    final geometry = resolve([desktop, right, left])!;
+    expect(geometry, (width: 1920, height: 1080, originX: -1920, originY: 120));
+    controller.setRemoteDisplay(
+      geometry.width,
+      geometry.height,
+      originX: geometry.originX,
+      originY: geometry.originY,
+    );
+    controller.cursorX = 960;
+    controller.cursorY = 540;
+    controller.click();
+    expect(channel.mouseEvents.last.x, -960);
+    expect(channel.mouseEvents.last.y, 660);
+    expect(resolve([desktop, right]), isNull);
+    expect(resolve([left, left]), isNull);
+    expect(resolve([left..width = 0, right]), isNull);
+  });
+
+  test('only an unambiguous legacy layout can identify an unnamed stream', () {
+    final desktop = VideoTrackLayout()
+      ..width = 2560
+      ..height = 1440;
+    final tracks = [desktop];
+    expect(
+      resolveRemoteDisplayGeometry(
+        tracks,
+        renderedStreamId: 'desktop',
+        videoStreamIds: ['desktop'],
+      ),
+      (width: 2560, height: 1440, originX: 0, originY: 0),
+    );
+    expect(
+      resolveRemoteDisplayGeometry(
+        tracks,
+        renderedStreamId: 'desktop',
+        videoStreamIds: ['desktop', 'extra'],
+      ),
+      isNull,
+    );
+    expect(
+      resolveRemoteDisplayGeometry(
+        [desktop, desktop],
+        renderedStreamId: 'desktop',
+        videoStreamIds: ['desktop'],
+      ),
+      isNull,
+    );
+    expect(
+      resolveRemoteDisplayGeometry(
+        tracks,
+        renderedStreamId: null,
+        videoStreamIds: ['desktop'],
+      ),
+      isNull,
+    );
   });
 
   test('single tap emits an immediate left click', () {

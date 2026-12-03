@@ -215,6 +215,10 @@ class DataChannelHandler {
     _sendControl(encodeControlMessage(targetFramerate: fps));
   }
 
+  void sendAllowAdaptiveResolution(bool allow) {
+    _sendControl(encodeControlMessage(allowAdaptiveResolution: allow));
+  }
+
   /// This is a preferred MINIMUM, not a bandwidth ceiling.
   void sendPreferredMinBitrate(int bitsPerSecond) {
     if (bitsPerSecond < 0 || bitsPerSecond > 104857600) {

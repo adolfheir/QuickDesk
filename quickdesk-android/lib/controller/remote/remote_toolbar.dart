@@ -26,9 +26,9 @@ class RemoteToolbar extends StatelessWidget {
   final VoidCallback onDisconnect;
   final VoidCallback onHelp;
   final VoidCallback? onQuality;
-  final VoidCallback onLeftClick;
-  final VoidCallback onRightClick;
-  final VoidCallback onToggleDrag;
+  final VoidCallback? onLeftClick;
+  final VoidCallback? onRightClick;
+  final VoidCallback? onToggleDrag;
   final bool dragArmed;
   final ValueChanged<int> onControlKey;
 

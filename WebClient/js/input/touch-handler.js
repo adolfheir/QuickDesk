@@ -400,6 +400,7 @@ export class TouchHandler {
     }
 
     _sendButton(button, buttonDown) {
+        if (this.remoteWidth <= 0 || this.remoteHeight <= 0) return;
         this.dcHandler.sendMouseEvent({
             x: Math.round(this._cursorX) + this.remoteOriginX,
             y: Math.round(this._cursorY) + this.remoteOriginY,
@@ -409,6 +410,7 @@ export class TouchHandler {
     }
 
     _sendScroll(dx, dy) {
+        if (this.remoteWidth <= 0 || this.remoteHeight <= 0) return;
         this.dcHandler.sendMouseEvent({
             x: Math.round(this._cursorX) + this.remoteOriginX,
             y: Math.round(this._cursorY) + this.remoteOriginY,

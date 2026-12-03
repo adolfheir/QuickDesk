@@ -52,6 +52,23 @@ void main() {
     );
   });
 
+  test('adaptive video opt-in and revocation use the same nested field', () {
+    final handler = DataChannelHandler();
+    final channel = FakeControlChannel();
+    handler.handleDataChannel(channel);
+    handler.sendAllowAdaptiveResolution(true);
+    handler.sendAllowAdaptiveResolution(false);
+    expect(channel.sent, [
+      [26, 3, 160, 1, 1],
+      [26, 3, 160, 1, 0],
+    ]);
+    expect(
+      encodeControlMessage(targetFramerate: 30, allowAdaptiveResolution: true),
+      [26, 7, 8, 1, 40, 30, 160, 1, 1],
+    );
+    addTearDown(handler.dispose);
+  });
+
   test('control readiness, range checks and dispose prevent sends', () async {
     final handler = DataChannelHandler();
     final channel = FakeControlChannel();

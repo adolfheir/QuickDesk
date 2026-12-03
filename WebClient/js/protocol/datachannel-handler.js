@@ -241,12 +241,14 @@ export class DataChannelHandler extends EventTarget {
 
     /**
      * 发送视频控制
-     * @param {object} videoControl - { enable, targetFramerate, framerateBoost }
+     * @param {object} videoControl - { enable, targetFramerate, framerateBoost, allowAdaptiveResolution }
+     * @returns {boolean} Whether the message was sent.
      */
     sendVideoControl(videoControl) {
-        if (!this._controlReady) return;
+        if (!this._controlReady || this.controlChannel?.readyState !== 'open') return false;
         const data = encodeControlMessage({ videoControl });
         this.controlChannel.send(data.buffer);
+        return true;
     }
 
     /**

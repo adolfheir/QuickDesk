@@ -46,13 +46,7 @@ export class RemoteDesktopApp {
         this.fileManagerPanel = null;
         this._supportsFileManager = false;
 
-        this._receivedStreams = null;
-        this._selectedStreamId = null;
-        this._pendingAudioTrack = null;
-        this._remoteWidth = 0;
-        this._remoteHeight = 0;
-        this._currentDisplayList = [];
-        this._activeDisplayIndex = 0;
+        this._resetVideoState();
         this._supportsVirtualDisplay = false;
     }
 
@@ -316,6 +310,7 @@ export class RemoteDesktopApp {
             });
 
             this.dcHandler?.destroy();
+            this._resetVideoState();
             this.dcHandler = new DataChannelHandler();
             this._setupSkillBridge();
 
@@ -349,6 +344,7 @@ export class RemoteDesktopApp {
             this.dcHandler.addEventListener('controlReady', () => {
                 this._log(t('log.controlReady'));
                 this._sendInitialConfig();
+                this._syncDisplayInput(true);
             });
 
             this.dcHandler.addEventListener('eventReady', () => {
@@ -493,43 +489,66 @@ export class RemoteDesktopApp {
         userApi.recordConnection(this._deviceId, duration, status, errorMsg || '').catch(() => {});
     }
 
-    _onTrack(detail) {
-        const { track, streams } = detail;
-        const streamId = (streams && streams.length > 0) ? streams[0].id : '';
+    _resetVideoState() {
+        this._videoTracks = new Map();
+        this._videoTrack = null;
+        this._videoMetadataReady = false;
+        this._selectedStreamId = '';
+        this._pendingAudioTrack = null;
+        this._currentDisplayList = [];
+        this._adaptiveResolutionOptIn = false;
+        this._adaptiveResolutionWasAllowed = false;
+    }
+
+    _onTrack({ track, streams }) {
+        const streamId = streams?.[0]?.id || '';
         this._log(t('log.trackReceived', { kind: track.kind, stream: streamId }));
-
-        if (!this._receivedStreams) this._receivedStreams = new Map();
-
-        if (track.kind === 'video' && streams && streams.length > 0) {
-            this._receivedStreams.set(streams[0].id, streams[0]);
-        }
 
         if (track.kind === 'audio') {
             this._log(t('log.audioTrack', { enabled: track.enabled, muted: track.muted, state: track.readyState }));
             this._pendingAudioTrack = track;
             return;
         }
+        if (track.kind !== 'video' || track.readyState === 'ended') return;
 
-        if (track.kind === 'video' && this._selectedStreamId && streamId !== this._selectedStreamId) {
-            this._log(t('log.ignoreStream', { stream: streamId }));
-            return;
-        }
+        const videoTracks = this._videoTracks;
+        videoTracks.set(track, streamId);
+        track.addEventListener('ended', () => {
+            if (videoTracks !== this._videoTracks) return;
+            videoTracks.delete(track);
+            if (this._videoTrack === track) {
+                this._videoTrack = null;
+                this._videoMetadataReady = false;
+            }
+            this._playSelectedVideo();
+        }, { once: true });
+        this._playSelectedVideo();
+    }
 
-        if (track.kind === 'video') {
-            this._setupVideoPlayback(track, streams);
+    _playSelectedVideo() {
+        const track = this._selectedStreamId
+            ? [...this._videoTracks].find(([, id]) => id === this._selectedStreamId)?.[0]
+            : this._videoTrack ?? this._videoTracks.keys().next().value;
+        if (track && track !== this._videoTrack) {
+            this._setupVideoPlayback(track);
+        } else {
+            this._syncDisplayInput();
         }
     }
 
-    _setupVideoPlayback(track, streams) {
+    _setupVideoPlayback(track) {
         const video = document.getElementById('remoteVideo');
         if (!video) return;
 
         const combinedStream = new MediaStream();
-        if (this._pendingAudioTrack && this._pendingAudioTrack.readyState === 'live') {
+        if (this._pendingAudioTrack?.readyState === 'live') {
             combinedStream.addTrack(this._pendingAudioTrack);
             this._log(t('log.audioMerged'));
         }
         combinedStream.addTrack(track);
+        this._videoTrack = track;
+        this._videoMetadataReady = false;
+        this._syncDisplayInput();
         video.srcObject = combinedStream;
 
         video.play().catch(e => {
@@ -542,14 +561,28 @@ export class RemoteDesktopApp {
             });
         });
 
+        const isCurrentVideo = () => this._videoTrack === track && video.srcObject === combinedStream;
         video.onloadedmetadata = () => {
+            if (!isCurrentVideo() || !video.videoWidth || !video.videoHeight) return;
+            this._videoMetadataReady = true;
             this._log(t('log.videoResolution', { width: video.videoWidth, height: video.videoHeight }));
             document.getElementById('noVideo')?.style.setProperty('display', 'none');
-            if (this.floatingToolbar) {
-                this.floatingToolbar.setRemoteResolution(video.videoWidth, video.videoHeight);
-            }
             this._setupInputHandlers();
+            this._updateDecodedResolution(video);
         };
+        video.onresize = () => {
+            if (isCurrentVideo() && this._videoMetadataReady) this._updateDecodedResolution(video);
+        };
+    }
+
+    _updateDecodedResolution(video) {
+        const { videoWidth, videoHeight } = video;
+        if (videoWidth && videoHeight) {
+            const resEl = document.getElementById('connResolution');
+            if (resEl) resEl.textContent = `${videoWidth}x${videoHeight}`;
+            this.floatingToolbar?.setRemoteResolution(videoWidth, videoHeight);
+        }
+        this._syncDisplayInput();
     }
 
     _showClickToUnmute(video) {
@@ -583,76 +616,67 @@ export class RemoteDesktopApp {
         document.addEventListener('click', handler, { once: true });
     }
 
-    _onVideoLayout(layout) {
-        if (!layout.videoTracks || layout.videoTracks.length === 0) return;
-
-        // The host prepends legacy capture/full-desktop tracks without a media
-        // stream id. Only per-display tracks can be selected or rendered.
-        const displays = layout.videoTracks.filter(track => track.mediaStreamId);
+    _onVideoLayout({ videoTracks = [], primaryScreenId }) {
+        // Multi-display layouts can include a nameless full-desktop descriptor.
+        const displays = videoTracks.length === 1
+            ? videoTracks
+            : videoTracks.filter(track => track.mediaStreamId);
         this._log(t('log.videoLayout', { count: displays.length }));
-
         this._currentDisplayList = displays;
-        if (displays.length === 0) return;
 
-        let selectedTrack = null;
-        let selectedIndex = 0;
+        let index = displays.findIndex(track => track.mediaStreamId === this._selectedStreamId);
+        if (index < 0 && primaryScreenId !== undefined) {
+            index = displays.findIndex(track => track.screenId === primaryScreenId);
+        }
+        this._applyDisplaySelection(Math.max(0, index));
+    }
 
-        if (this._selectedStreamId) {
-            for (let i = 0; i < displays.length; i++) {
-                if (displays[i].mediaStreamId === this._selectedStreamId) {
-                    selectedTrack = displays[i];
-                    selectedIndex = i;
-                    break;
-                }
+    _logicalDisplay() {
+        if (!this._videoTrack || !this._videoMetadataReady) return null;
+
+        const streamId = this._videoTracks.get(this._videoTrack);
+        const displays = this._currentDisplayList;
+        // A legacy layout without stream IDs is authoritative only for one video track.
+        const isLegacy = displays.length === 1 && !displays[0].mediaStreamId;
+        const matches = isLegacy
+            ? displays
+            : displays.filter(track => track.mediaStreamId && track.mediaStreamId === streamId);
+        const matchingTracks = isLegacy
+            ? this._videoTracks.size
+            : [...this._videoTracks.values()].filter(id => id === streamId).length;
+        const display = matches.length === 1 && matchingTracks === 1 ? matches[0] : null;
+        if (!display || !Number.isInteger(display.width) || display.width <= 0 ||
+            !Number.isInteger(display.height) || display.height <= 0 ||
+            !Number.isInteger(display.positionX ?? 0) || !Number.isInteger(display.positionY ?? 0)) {
+            return null;
+        }
+        return display;
+    }
+
+    _syncDisplayInput(controlReopened = false) {
+        const display = this._logicalDisplay();
+        const video = document.getElementById('remoteVideo');
+        // Once the host may be sending scaled frames, wait for authoritative
+        // geometry if it disappears. Frames queued before opt-out can still arrive.
+        const useDecodedSize = this._videoMetadataReady && !this._adaptiveResolutionWasAllowed;
+        const width = display?.width ?? (useDecodedSize ? video?.videoWidth || 0 : 0);
+        const height = display?.height ?? (useDecodedSize ? video?.videoHeight || 0 : 0);
+        const originX = display?.positionX ?? 0;
+        const originY = display?.positionY ?? 0;
+
+        for (const handler of [this.mouseHandler, this.touchHandler]) {
+            if (handler && (handler.remoteWidth !== width || handler.remoteHeight !== height ||
+                handler.remoteOriginX !== originX || handler.remoteOriginY !== originY)) {
+                handler.setRemoteDisplay(width, height, originX, originY);
             }
         }
 
-        if (!selectedTrack) {
-            if (layout.primaryScreenId !== undefined) {
-                for (let i = 0; i < displays.length; i++) {
-                    if (displays[i].screenId === layout.primaryScreenId) {
-                        selectedTrack = displays[i];
-                        selectedIndex = i;
-                        break;
-                    }
-                }
-            }
-            if (!selectedTrack) {
-                selectedTrack = displays[0];
-                selectedIndex = 0;
-            }
-        }
-
-        this._log(t('log.selectMonitor', { width: selectedTrack.width, height: selectedTrack.height }));
-        this._remoteWidth = selectedTrack.width;
-        this._remoteHeight = selectedTrack.height;
-        this._activeDisplayIndex = selectedIndex;
-
-        const resEl = document.getElementById('connResolution');
-        if (resEl) resEl.textContent = `${selectedTrack.width}x${selectedTrack.height}`;
-
-        if (selectedTrack.mediaStreamId) {
-            this._selectedStreamId = selectedTrack.mediaStreamId;
-            if (this._receivedStreams) {
-                const targetStream = this._receivedStreams.get(this._selectedStreamId);
-                if (targetStream) {
-                    const video = document.getElementById('remoteVideo');
-                    if (video && video.srcObject !== targetStream) {
-                        video.srcObject = targetStream;
-                    }
-                }
-            }
-        }
-
-        if (this.mouseHandler) {
-            this.mouseHandler.setRemoteDisplay(selectedTrack.width, selectedTrack.height, selectedTrack.positionX ?? 0, selectedTrack.positionY ?? 0);
-        }
-        if (this.touchHandler) {
-            this.touchHandler.setRemoteDisplay(selectedTrack.width, selectedTrack.height, selectedTrack.positionX ?? 0, selectedTrack.positionY ?? 0);
-        }
-
-        if (this.floatingToolbar) {
-            this.floatingToolbar.updateDisplayList(displays, selectedIndex);
+        const allowAdaptiveResolution = !!display;
+        const changed = allowAdaptiveResolution !== this._adaptiveResolutionOptIn;
+        if ((changed || (controlReopened && this._adaptiveResolutionWasAllowed)) &&
+            this.dcHandler?.sendVideoControl({ allowAdaptiveResolution })) {
+            this._adaptiveResolutionOptIn = allowAdaptiveResolution;
+            this._adaptiveResolutionWasAllowed ||= allowAdaptiveResolution;
         }
     }
 
@@ -663,13 +687,8 @@ export class RemoteDesktopApp {
 
         this._cleanupInputHandlers();
 
-        const w = this._remoteWidth || video.videoWidth || 1920;
-        const h = this._remoteHeight || video.videoHeight || 1080;
-        const display = this._currentDisplayList?.find(track => track.mediaStreamId === this._selectedStreamId);
-
         if (this._isMobile) {
             this.touchHandler = new TouchHandler(videoContainer || video, video, this.dcHandler);
-            this.touchHandler.setRemoteDisplay(w, h, display?.positionX ?? 0, display?.positionY ?? 0);
             this.touchHandler.enable();
             const dragButton = document.getElementById('btnDrag');
             this.touchHandler.onDragStateChanged = () => {
@@ -679,7 +698,6 @@ export class RemoteDesktopApp {
             };
         } else {
             this.mouseHandler = new MouseHandler(video, this.dcHandler, videoContainer || video);
-            this.mouseHandler.setRemoteDisplay(w, h, display?.positionX ?? 0, display?.positionY ?? 0);
             this.mouseHandler.enable();
 
             this.keyboardHandler = new KeyboardHandler(
@@ -803,44 +821,16 @@ export class RemoteDesktopApp {
     // ==================== Display Switching ====================
 
     _selectDisplay(index) {
-        if (!this._currentDisplayList || index < 0 || index >= this._currentDisplayList.length) return;
-
-        const track = this._currentDisplayList[index];
-        if (!track.mediaStreamId) return;
-
-        this._selectedStreamId = track.mediaStreamId;
-        this._activeDisplayIndex = index;
-        this._remoteWidth = track.width;
-        this._remoteHeight = track.height;
-
-        if (this._receivedStreams) {
-            const targetStream = this._receivedStreams.get(this._selectedStreamId);
-            if (targetStream) {
-                const video = document.getElementById('remoteVideo');
-                if (video) {
-                    const combinedStream = new MediaStream();
-                    if (this._pendingAudioTrack && this._pendingAudioTrack.readyState === 'live') {
-                        combinedStream.addTrack(this._pendingAudioTrack);
-                    }
-                    for (const vt of targetStream.getVideoTracks()) {
-                        combinedStream.addTrack(vt);
-                    }
-                    video.srcObject = combinedStream;
-                }
-            }
-        }
-
-        if (this.mouseHandler) this.mouseHandler.setRemoteDisplay(track.width, track.height, track.positionX ?? 0, track.positionY ?? 0);
-        if (this.touchHandler) this.touchHandler.setRemoteDisplay(track.width, track.height, track.positionX ?? 0, track.positionY ?? 0);
-
-        const resEl = document.getElementById('connResolution');
-        if (resEl) resEl.textContent = `${track.width}x${track.height}`;
-
-        if (this.floatingToolbar) {
-            this.floatingToolbar.updateDisplayList(this._currentDisplayList, index);
-        }
-
+        if (!this._currentDisplayList[index]) return;
+        this._applyDisplaySelection(index);
         this._log(t('log.switchDisplay', { index }));
+    }
+
+    _applyDisplaySelection(index) {
+        const display = this._currentDisplayList[index];
+        this._selectedStreamId = display?.mediaStreamId || '';
+        this._playSelectedVideo();
+        this.floatingToolbar?.updateDisplayList(this._currentDisplayList, index);
     }
 
     // ==================== Virtual Display ====================

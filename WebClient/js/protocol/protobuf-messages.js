@@ -301,6 +301,9 @@ export function encodeVideoControl(ctrl) {
     if (ctrl.targetFramerate !== undefined) {
         parts.push(encodeVarintField(5, ctrl.targetFramerate));
     }
+    if (ctrl.allowAdaptiveResolution !== undefined) {
+        parts.push(encodeVarintField(20, ctrl.allowAdaptiveResolution));
+    }
     if (ctrl.framerateBoost) {
         const boostBytes = concatBytes(
             ctrl.framerateBoost.enabled !== undefined
@@ -448,6 +451,7 @@ export function decodeVideoControl(data) {
         switch (fieldNumber) {
             case 1: result.enable = reader.readVarint() !== 0; break;
             case 5: result.targetFramerate = reader.readVarint(); break;
+            case 20: result.allowAdaptiveResolution = reader.readVarint() !== 0; break;
             case 4: {
                 const boostData = reader.readBytes();
                 const boostReader = new ProtobufReader(boostData);

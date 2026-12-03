@@ -29,6 +29,7 @@ import '../touch_pointer_router.dart';
 import '../remote_text_input.dart';
 import '../video_stats.dart';
 import 'cursor_painter.dart';
+import 'remote_display_geometry.dart';
 import 'remote_toolbar.dart';
 import 'remote_keyboard.dart';
 import 'quality_sheet.dart';
@@ -77,8 +78,16 @@ class _RemotePageState extends State<RemotePage> with WidgetsBindingObserver {
 
   // 多显示器
   List<VideoTrackLayout> _displays = [];
+  List<VideoTrackLayout> _layoutTracks = [];
   int _activeDisplayIndex = 0;
   String? _selectedStreamId;
+  String? _renderedStreamId;
+  String? _renderedTrackId;
+  bool _bindingStream = false;
+  bool _bindStreamAgain = false;
+  RemoteDisplayGeometry? _logicalGeometry;
+  bool? _adaptiveResolutionAdvertised;
+  bool _mayReceiveScaledVideo = false;
 
   // 剪贴板同步
   ClipboardSync? _clipboard;
@@ -216,22 +225,14 @@ class _RemotePageState extends State<RemotePage> with WidgetsBindingObserver {
       }
     };
 
-    // 视频尺寸变化 → 更新触控坐标系。
-    // 无 VideoLayout，或 VideoLayout 未给出有效尺寸（如被控端采集尺寸为 0）时，
-    // 用解码帧的真实尺寸兜底，避免触控分辨率停留在 0 导致光标无法移动。
+    // 只有未启用自适应分辨率的旧会话才可以用解码尺寸作坐标兜底。
     _renderer.onResize = () {
       final vw = _renderer.videoWidth.toInt();
       final vh = _renderer.videoHeight.toInt();
       if (vw > 0 && vh > 0) {
         _firstFrame = true;
       }
-      if ((_displays.isEmpty ||
-              _touch.remoteWidth <= 0 ||
-              _touch.remoteHeight <= 0) &&
-          vw > 0 &&
-          vh > 0) {
-        _touch.setRemoteResolution(vw, vh);
-      }
+      _updateFallbackGeometry();
       if (mounted) setState(() {});
     };
 
@@ -240,6 +241,8 @@ class _RemotePageState extends State<RemotePage> with WidgetsBindingObserver {
       _session.dcHandler.onControlReady.listen((_) {
         _session.dcHandler.sendCapabilities('');
         _session.setAudioMuted(_audioMuted);
+        _adaptiveResolutionAdvertised = null;
+        _advertiseAdaptiveResolution();
       }),
     );
 
@@ -407,48 +410,24 @@ class _RemotePageState extends State<RemotePage> with WidgetsBindingObserver {
   // ==================== 多显示器 ====================
 
   void _onVideoLayout(VideoLayoutMsg layout) {
-    if (layout.videoTracks.isEmpty) return;
-    // The host prepends legacy capture/full-desktop tracks without a media
-    // stream id. Only per-display tracks can be selected or rendered.
-    _displays = layout.videoTracks
+    _layoutTracks = layout.videoTracks;
+    _displays = _layoutTracks
         .where((track) => (track.mediaStreamId ?? '').isNotEmpty)
         .toList();
-    if (_displays.isEmpty) return;
 
-    VideoTrackLayout? selected;
-    var index = 0;
-
-    if (_selectedStreamId != null) {
-      for (var i = 0; i < _displays.length; i++) {
-        if (_displays[i].mediaStreamId == _selectedStreamId) {
-          selected = _displays[i];
-          index = i;
-          break;
-        }
-      }
-    }
-    if (selected == null && layout.primaryScreenId != null) {
-      for (var i = 0; i < _displays.length; i++) {
-        if (_displays[i].screenId == layout.primaryScreenId) {
-          selected = _displays[i];
-          index = i;
-          break;
-        }
-      }
-    }
-    selected ??= _displays.first;
-
-    _activeDisplayIndex = index;
-    _selectedStreamId = selected.mediaStreamId;
-    if ((selected.width ?? 0) > 0 && (selected.height ?? 0) > 0) {
-      _touch.setRemoteDisplay(
-        selected.width!,
-        selected.height!,
-        originX: selected.positionX ?? 0,
-        originY: selected.positionY ?? 0,
+    var index = _displays.indexWhere(
+      (track) => track.mediaStreamId == _selectedStreamId,
+    );
+    if (index < 0 && layout.primaryScreenId != null) {
+      index = _displays.indexWhere(
+        (track) => track.screenId == layout.primaryScreenId,
       );
     }
-    if (mounted) setState(() {});
+    _activeDisplayIndex = index < 0 ? 0 : index;
+    if (_displays.isNotEmpty) {
+      _selectedStreamId = _displays[_activeDisplayIndex].mediaStreamId;
+    }
+    _updateDisplayGeometry();
     _applyStream();
   }
 
@@ -456,42 +435,118 @@ class _RemotePageState extends State<RemotePage> with WidgetsBindingObserver {
     if (index < 0 || index >= _displays.length) return;
     _cancelAllInput();
     _touch.resetZoom();
-    final track = _displays[index];
-    _selectedStreamId = track.mediaStreamId;
+    _selectedStreamId = _displays[index].mediaStreamId;
     _activeDisplayIndex = index;
-    if ((track.width ?? 0) > 0 && (track.height ?? 0) > 0) {
-      _touch.setRemoteDisplay(
-        track.width!,
-        track.height!,
-        originX: track.positionX ?? 0,
-        originY: track.positionY ?? 0,
-      );
-    }
     _applyStream();
-    if (mounted) setState(() {});
   }
+
+  Iterable<MediaStream> get _videoStreams => _session.remoteStreams.values
+      .where((stream) => stream.getVideoTracks().isNotEmpty);
 
   Future<void> _applyStream() async {
-    MediaStream? stream;
-    if (_selectedStreamId != null) {
-      stream = _session.remoteStreams[_selectedStreamId];
+    if (!mounted) return;
+    if (_bindingStream) {
+      _bindStreamAgain = true;
+      return;
     }
-    stream ??= _session.remoteStreams.values.isEmpty
-        ? null
-        : _session.remoteStreams.values.first;
-    if (stream == null) return;
+    do {
+      _bindStreamAgain = false;
+      final streams = _videoStreams;
+      final stream = streams
+              .where((stream) => stream.id == _selectedStreamId)
+              .firstOrNull ??
+          streams
+              .where((stream) => stream.id == _renderedStreamId)
+              .firstOrNull ??
+          streams.firstOrNull;
+      final trackId = stream?.getVideoTracks().first.id;
+      if (stream?.id == _renderedStreamId && trackId == _renderedTrackId) {
+        break;
+      }
 
-    final videoTracks = stream.getVideoTracks();
-    final trackId = videoTracks.isEmpty ? null : videoTracks.first.id;
-
-    // 显式绑定 video track，避免仅设 stream 时 Android 纹理未正确挂上
-    try {
-      await _renderer.setSrcObject(stream: stream, trackId: trackId);
-    } catch (_) {
-      _renderer.srcObject = stream;
-    }
-    if (mounted) setState(() {});
+      _cancelTouchInput();
+      setState(() => _bindingStream = true);
+      var bound = false;
+      try {
+        // Android 的纹理需要显式绑定视频轨道。
+        await _renderer.setSrcObject(stream: stream, trackId: trackId);
+        bound = true;
+      } catch (_) {
+        if (!mounted) return;
+        try {
+          await _renderer.setSrcObject(stream: stream);
+          bound = true;
+        } catch (_) {
+          // 无法确认当前显示的视频轨道，暂停坐标输入。
+        }
+      }
+      if (!mounted) return;
+      _renderedStreamId = bound ? stream?.id : null;
+      _renderedTrackId = bound ? trackId : null;
+    } while (_bindStreamAgain);
+    _bindingStream = false;
+    _updateDisplayGeometry();
+    setState(() {});
   }
+
+  void _updateDisplayGeometry() {
+    if (_bindingStream) return;
+    final geometry = resolveRemoteDisplayGeometry(
+      _layoutTracks,
+      renderedStreamId: _renderedStreamId,
+      videoStreamIds: _videoStreams.map((stream) => stream.id),
+    );
+    if (_logicalGeometry != geometry) {
+      _cancelTouchInput();
+      _logicalGeometry = geometry;
+      if (geometry != null) {
+        _touch.setRemoteDisplay(
+          geometry.width,
+          geometry.height,
+          originX: geometry.originX,
+          originY: geometry.originY,
+        );
+      }
+    }
+    _advertiseAdaptiveResolution();
+    _updateFallbackGeometry();
+  }
+
+  void _advertiseAdaptiveResolution() {
+    if (!_session.dcHandler.controlReady || _bindingStream) return;
+    final allow = _logicalGeometry != null;
+    if ((!allow && !_mayReceiveScaledVideo) ||
+        _adaptiveResolutionAdvertised == allow) {
+      return;
+    }
+    _session.dcHandler.sendAllowAdaptiveResolution(allow);
+    _adaptiveResolutionAdvertised = allow;
+    if (allow) _mayReceiveScaledVideo = true;
+  }
+
+  void _updateFallbackGeometry() {
+    if (_bindingStream ||
+        _renderedStreamId == null ||
+        _logicalGeometry != null ||
+        _mayReceiveScaledVideo) {
+      return;
+    }
+    final width = _renderer.videoWidth;
+    final height = _renderer.videoHeight;
+    if (width <= 0 || height <= 0) return;
+    if (_touch.remoteOriginX != 0 || _touch.remoteOriginY != 0) {
+      _touch.setRemoteDisplay(width, height);
+    } else if (_touch.remoteWidth != width || _touch.remoteHeight != height) {
+      _touch.setRemoteResolution(width, height);
+    }
+  }
+
+  bool get _pointerInputReady =>
+      !_bindingStream &&
+      _renderedStreamId != null &&
+      _touch.remoteWidth > 0 &&
+      _touch.remoteHeight > 0 &&
+      (_logicalGeometry != null || !_mayReceiveScaledVideo);
 
   // ==================== 键盘 ====================
 
@@ -656,8 +711,16 @@ class _RemotePageState extends State<RemotePage> with WidgetsBindingObserver {
                               constraints.maxHeight,
                             );
                             return Listener(
-                              onPointerDown: _pointerRouter.down,
-                              onPointerMove: _pointerRouter.move,
+                              onPointerDown: (event) {
+                                if (_pointerInputReady) {
+                                  _pointerRouter.down(event);
+                                }
+                              },
+                              onPointerMove: (event) {
+                                if (_pointerInputReady) {
+                                  _pointerRouter.move(event);
+                                }
+                              },
                               onPointerUp: _pointerRouter.up,
                               onPointerCancel: _pointerRouter.cancelPointer,
                               behavior: HitTestBehavior.opaque,
@@ -791,9 +854,12 @@ class _RemotePageState extends State<RemotePage> with WidgetsBindingObserver {
                     onToggleKeyboard: _toggleKeyboard,
                     onHelp: _showGestureHelp,
                     onQuality: _showQuality,
-                    onLeftClick: () => _touch.click(),
-                    onRightClick: () => _touch.click(right: true),
-                    onToggleDrag: _touch.toggleDrag,
+                    onLeftClick:
+                        _pointerInputReady ? () => _touch.click() : null,
+                    onRightClick: _pointerInputReady
+                        ? () => _touch.click(right: true)
+                        : null,
+                    onToggleDrag: _pointerInputReady ? _touch.toggleDrag : null,
                     dragArmed: _touch.dragArmed || _touch.leftButtonHeld,
                     onControlKey: _sendControlKey,
                     onSendClipboard: () async => _clipboard?.syncNow(),
@@ -842,8 +908,12 @@ class _RemotePageState extends State<RemotePage> with WidgetsBindingObserver {
 
           final vw = _renderer.videoWidth.toDouble();
           final vh = _renderer.videoHeight.toDouble();
-          final aspect =
-              (vw > 0 && vh > 0) ? vw / vh : _renderer.value.aspectRatio;
+          final geometry = _logicalGeometry;
+          final aspect = geometry != null
+              ? geometry.width / geometry.height
+              : (vw > 0 && vh > 0)
+                  ? vw / vh
+                  : _renderer.value.aspectRatio;
 
           return LayoutBuilder(
             builder: (context, constraints) {
@@ -884,6 +954,7 @@ class _RemotePageState extends State<RemotePage> with WidgetsBindingObserver {
       child: LayoutBuilder(
         builder: (context, constraints) {
           _touch.setViewportSize(constraints.maxWidth, constraints.maxHeight);
+          if (!_pointerInputReady) return const SizedBox.shrink();
           final screen = _touch.cursorScreenPosition();
           if (screen == null) return const SizedBox.shrink();
 

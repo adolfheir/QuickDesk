@@ -23,6 +23,7 @@ export class MouseHandler {
         this.remoteOriginY = 0;
         this._enabled = false;
         this._handlers = {};
+        this._pressedButtons = new Set();
     }
 
     /**
@@ -31,6 +32,7 @@ export class MouseHandler {
      * @param {number} height 
      */
     setRemoteDisplay(width, height, originX = 0, originY = 0) {
+        this._releaseButtons();
         this.remoteOriginX = originX;
         this.remoteOriginY = originY;
         this.setRemoteResolution(width, height);
@@ -69,6 +71,7 @@ export class MouseHandler {
     disable() {
         if (!this._enabled) return;
         this._enabled = false;
+        this._releaseButtons();
 
         const el = this.videoElement;
         el.removeEventListener('mousemove', this._handlers.mousemove);
@@ -181,15 +184,24 @@ export class MouseHandler {
         }
 
         event.preventDefault();
-        const coords = this._mapCoordinates(event);
-        if (!coords) return;
+        const button = this._mapButton(event.button);
+        if (button === MouseButton.BUTTON_UNDEFINED) return;
 
-        this.dcHandler.sendMouseEvent({
-            x: coords.x,
-            y: coords.y,
-            button: this._mapButton(event.button),
-            buttonDown: isDown,
-        });
+        const coords = this._mapCoordinates(event);
+        if (isDown) {
+            if (!coords) return;
+            this._pressedButtons.add(button);
+        } else if (!this._pressedButtons.delete(button)) {
+            return;
+        }
+        this.dcHandler.sendMouseEvent({ ...coords, button, buttonDown: isDown });
+    }
+
+    _releaseButtons() {
+        for (const button of this._pressedButtons) {
+            this.dcHandler.sendMouseEvent({ button, buttonDown: false });
+        }
+        this._pressedButtons.clear();
     }
 
     /**
