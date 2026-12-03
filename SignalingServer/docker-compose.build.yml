@@ -1,4 +1,6 @@
 services:
   signaling-server:
-    build: .
+    build:
+      context: ..
+      dockerfile: SignalingServer/Dockerfile
     image: quickdesk-signaling:local

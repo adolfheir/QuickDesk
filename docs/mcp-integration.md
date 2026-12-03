@@ -211,6 +211,8 @@ For MCP access in both directions, run the local MCP bridge on both computers an
 | `screen_diff_summary` | Compare the current screen's OCR state against a previous snapshot identified by `from_hash`. Returns a structured diff listing text blocks that appeared or disappeared between the two frames, plus a human-readable summary. Use `get_ui_state` to capture the baseline `frame_hash` before an action. |
 | `assert_screen_state` | Immediately assert that a set of conditions are all satisfied on the current screen without any polling. Returns `allPassed=true/false` with per-condition detail and a summary. Use as a pre-condition check before a risky action. |
 
+Call `observe_screen` for AX-first inspection with screenshot fallback. Its image response includes both the image dimensions and the coordinate space used by `mouse_click`. Pass `pixels=true` for canvases, video, or a target missing from the tree.
+
 #### `get_accessibility_tree`
 
 | Parameter | Type | Default | Description |

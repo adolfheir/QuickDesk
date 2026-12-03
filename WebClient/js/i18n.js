@@ -679,10 +679,10 @@ export function t(key, params) {
  * Set the active locale and persist to localStorage.
  * @param {string} locale - 'zh-CN' or 'en-US'
  */
-export function setLocale(locale) {
+export function setLocale(locale, { persist = true } = {}) {
     if (!dictionaries[locale]) return;
     currentLocale = locale;
-    localStorage.setItem(STORAGE_KEY, locale);
+    if (persist) localStorage.setItem(STORAGE_KEY, locale);
 }
 
 /**

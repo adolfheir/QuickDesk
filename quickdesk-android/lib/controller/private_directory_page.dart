@@ -150,7 +150,7 @@ class _PrivateDirectoryPageState extends State<PrivateDirectoryPage>
 
   String _apiError(SignalingApiException error, String fallback) {
     if (error.statusCode == 401 || error.statusCode == 403) {
-      return L10n.t('directory.keyRejected');
+      return L10n.t('directory.passwordRejected');
     }
     if (error.code == 'HOST_OFFLINE') return L10n.t('connect.errHostOffline');
     if (error.code == 'DEVICE_NOT_FOUND') {
@@ -458,14 +458,20 @@ class _DirectorySettingsPage extends StatefulWidget {
 
 class _DirectorySettingsPageState extends State<_DirectorySettingsPage> {
   late final _url = TextEditingController(text: widget.settings?.signalingUrl);
-  late final _key = TextEditingController(text: widget.settings?.apiKey);
+  late final _password = TextEditingController(text: widget.settings?.apiKey);
   bool _saving = false;
   String? _error;
 
   Future<void> _save() async {
-    final url = AppSettings.normalizeSignalingUrl(_url.text);
+    final address = _url.text.trim();
+    final url = AppSettings.normalizeSignalingUrl(
+        address.isEmpty || address.contains('://') ? address : 'wss://$address');
     if (url == null) {
       setState(() => _error = L10n.t('connect.secureServerRequired'));
+      return;
+    }
+    if (_password.text.trim().isEmpty) {
+      setState(() => _error = L10n.t('directory.passwordRequired'));
       return;
     }
     setState(() {
@@ -473,7 +479,7 @@ class _DirectorySettingsPageState extends State<_DirectorySettingsPage> {
       _error = null;
     });
     try {
-      await AppSettings.save(signalingUrl: url, apiKey: _key.text);
+      await AppSettings.save(signalingUrl: url, apiKey: _password.text);
       if (mounted) Navigator.of(context).pop();
     } catch (_) {
       if (!mounted) return;
@@ -487,7 +493,7 @@ class _DirectorySettingsPageState extends State<_DirectorySettingsPage> {
   @override
   void dispose() {
     _url.dispose();
-    _key.dispose();
+    _password.dispose();
     super.dispose();
   }
 
@@ -508,19 +514,19 @@ class _DirectorySettingsPageState extends State<_DirectorySettingsPage> {
                   labelText: L10n.t('connect.serverUrl'), errorText: _error),
               onChanged: (_) {
                 if (_url.text.trim() != widget.settings?.signalingUrl) {
-                  _key.clear();
+                  _password.clear();
                 }
               },
             ),
             const SizedBox(height: 12),
             TextField(
-              controller: _key,
+              controller: _password,
               enabled: !_saving,
               obscureText: true,
               autocorrect: false,
               enableSuggestions: false,
               decoration:
-                  InputDecoration(labelText: L10n.t('directory.apiKey')),
+                  InputDecoration(labelText: L10n.t('directory.password')),
             ),
             const SizedBox(height: 16),
             FilledButton(

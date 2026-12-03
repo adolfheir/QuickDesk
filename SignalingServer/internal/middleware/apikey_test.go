@@ -48,3 +48,27 @@ func TestRequiredHeaderRejectsLegacyAuthenticationAlternatives(t *testing.T) {
 		})
 	}
 }
+
+func TestPrivateServerPasswordDoesNotAcceptLegacyOriginOrQuery(t *testing.T) {
+	router := gin.New()
+	auth := NewPrivateServerPasswordAuth("test-server-password", nil)
+	router.GET("/api", auth.Required(), func(c *gin.Context) {
+		c.Status(http.StatusNoContent)
+	})
+
+	req := httptest.NewRequest(http.MethodGet, "/api?api_key=test-server-password", nil)
+	req.Header.Set("Origin", "https://allowed.example")
+	res := httptest.NewRecorder()
+	router.ServeHTTP(res, req)
+	if res.Code != http.StatusForbidden {
+		t.Fatalf("legacy credentials accepted in password mode: status %d", res.Code)
+	}
+
+	req = httptest.NewRequest(http.MethodGet, "/api", nil)
+	req.Header.Set("X-API-Key", "test-server-password")
+	res = httptest.NewRecorder()
+	router.ServeHTTP(res, req)
+	if res.Code != http.StatusNoContent {
+		t.Fatalf("server password rejected: status %d", res.Code)
+	}
+}

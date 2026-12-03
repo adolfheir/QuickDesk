@@ -2,6 +2,7 @@ package service
 
 import (
 	"context"
+	"errors"
 	"fmt"
 	"log"
 	"time"
@@ -12,9 +13,9 @@ import (
 // RateLimitService implements the per-scope INCR+EXPIRE counters used by
 // POST /v1/devices/:id/access-code:verify (§2.10):
 //
-//   qd:ratelimit:verify:{device_id}:{ip}     ≤5 errors / 60s
-//   qd:ratelimit:verify:{device_id}          ≤30 errors / 60s
-//   qd:ratelimit:ip:{ip}                     ≤60 total / 60s
+//	qd:ratelimit:verify:{device_id}:{ip}     ≤5 errors / 60s
+//	qd:ratelimit:verify:{device_id}          ≤30 errors / 60s
+//	qd:ratelimit:ip:{ip}                     ≤60 total / 60s
 //
 // Only *failed* verifications bump the first two counters; the per-IP
 // counter bumps on every request so that brute-forcing many device IDs
@@ -83,6 +84,38 @@ func (s *RateLimitService) CheckVerifyFailure(ctx context.Context, deviceID, ip 
 	_, _, _ = s.incrWindow(ctx, fmt.Sprintf("qd:ratelimit:verify:%s", deviceID), verifyWindow)
 }
 
+const privateServerPasswordMaxFailures = 12
+
+func privateServerPasswordCounter(peerIP string) string {
+	return "qd:ratelimit:private-server-password:" + peerIP
+}
+
+// CheckPrivateServerPassword shares the guessing limit across the browser
+// login and the native password header. A socket peer cannot be changed by
+// forwarding headers supplied by the caller.
+func (s *RateLimitService) CheckPrivateServerPassword(ctx context.Context, peerIP string) (int, error) {
+	key := privateServerPasswordCounter(peerIP)
+	count, err := s.rdb.Get(ctx, key).Int64()
+	if errors.Is(err, redis.Nil) {
+		return 0, nil
+	}
+	if err != nil || count < privateServerPasswordMaxFailures {
+		return 0, err
+	}
+	ttl, err := s.rdb.TTL(ctx, key).Result()
+	return max(1, int(ttl.Seconds())), err
+}
+
+func (s *RateLimitService) RecordPrivateServerPasswordFailure(ctx context.Context, peerIP string) error {
+	key := privateServerPasswordCounter(peerIP)
+	_, err := s.rdb.TxPipelined(ctx, func(pipe redis.Pipeliner) error {
+		pipe.Incr(ctx, key)
+		pipe.ExpireNX(ctx, key, verifyWindow)
+		return nil
+	})
+	return err
+}
+
 // incrWindow atomically INCR a counter and sets TTL only on first hit
 // (when INCR returns 1), preventing the window from being extended on
 // subsequent requests. Returns (value, ttl) after the increment.
@@ -133,9 +166,9 @@ type VerifyPreflightResult struct {
 type VerifyBlockKind int
 
 const (
-	VerifyBlockNone     VerifyBlockKind = iota
-	VerifyBlockPerIP                    // general IP throttle → 429
-	VerifyBlockPerDevice                // per-device or per-(device,ip) → 403
+	VerifyBlockNone      VerifyBlockKind = iota
+	VerifyBlockPerIP                     // general IP throttle → 429
+	VerifyBlockPerDevice                 // per-device or per-(device,ip) → 403
 )
 
 // CheckVerifyPreflight runs the pre-comparison checks used by

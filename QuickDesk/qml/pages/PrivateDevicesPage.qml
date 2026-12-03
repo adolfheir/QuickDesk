@@ -185,7 +185,7 @@ Item {
             }
 
             Label {
-                text: qsTr("服务器 API Key")
+                text: qsTr("服务器密码")
             }
 
             TextField {
@@ -226,7 +226,7 @@ Item {
                     const restartRequired = serverUrl.text.trim() !== page.mainController.serverManager.serverUrl
                                          || apiKey.text.trim() !== configViewModel.apiKey
                     if (!page.directory.configure(serverUrl.text, apiKey.text, sshPort.value)) {
-                        page.connectionFailed(qsTr("请输入以 wss:// 开头的服务器地址和 API Key。"));
+                        page.connectionFailed(qsTr("请输入服务器地址和密码。"));
                         return;
                     }
                     settings.accept();

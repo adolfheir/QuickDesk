@@ -41,10 +41,11 @@ type AdminConfig struct {
 }
 
 type SecurityConfig struct {
-	PrivateSSHRelay  bool     // separately opt in to OpenSSH byte streams
-	PrivateDeviceHub bool     // API-key holders share the complete device directory
-	APIKey           string   // API Key for client authentication; empty means disabled
-	AllowedOrigins   []string // Allowed Origin domains for WebClient; empty means disabled
+	PrivateServerPassword string   // sole client credential in private server mode
+	PrivateSSHRelay       bool     // separately opt in to OpenSSH byte streams
+	PrivateDeviceHub      bool     // API-key holders share the complete device directory
+	APIKey                string   // API Key for client authentication; empty means disabled
+	AllowedOrigins        []string // Allowed Origin domains for WebClient; empty means disabled
 }
 
 // RecordingConfig controls where uploaded session-recording artifacts land and
@@ -149,6 +150,7 @@ func Load() *Config {
 
 	viper.SetDefault("API_KEY", "")
 	viper.SetDefault("PRIVATE_DEVICE_HUB", false)
+	viper.SetDefault("PRIVATE_SERVER_PASSWORD", "")
 	viper.SetDefault("PRIVATE_SSH_RELAY", false)
 	viper.SetDefault("ALLOWED_ORIGINS", "")
 
@@ -216,11 +218,13 @@ func Load() *Config {
 	if origins := viper.GetString("ALLOWED_ORIGINS"); origins != "" {
 		allowedOrigins = splitAndTrim(origins)
 	}
+	privatePassword := viper.GetString("PRIVATE_SERVER_PASSWORD")
 	cfg.Security = SecurityConfig{
-		PrivateDeviceHub: viper.GetBool("PRIVATE_DEVICE_HUB"),
-		PrivateSSHRelay:  viper.GetBool("PRIVATE_SSH_RELAY"),
-		APIKey:           viper.GetString("API_KEY"),
-		AllowedOrigins:   allowedOrigins,
+		PrivateServerPassword: privatePassword,
+		PrivateDeviceHub:      viper.GetBool("PRIVATE_DEVICE_HUB") || privatePassword != "",
+		PrivateSSHRelay:       viper.GetBool("PRIVATE_SSH_RELAY"),
+		APIKey:                viper.GetString("API_KEY"),
+		AllowedOrigins:        allowedOrigins,
 	}
 	// Playback tickets reuse the API key when no dedicated secret is set, so a
 	// self-hosted deployment that already gates its API gets working playback

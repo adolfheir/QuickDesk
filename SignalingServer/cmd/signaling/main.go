@@ -218,6 +218,9 @@ func main() {
 	// Middleware
 	// -------------------------------------------------------------------
 	apiKeyAuth := middleware.NewAPIKeyAuth(settingsService)
+	if cfg.Security.PrivateServerPassword != "" {
+		apiKeyAuth = middleware.NewPrivateServerPasswordAuth(cfg.Security.PrivateServerPassword, rateLimitService)
+	}
 	userAuth := middleware.NewUserAuth(tokenService)
 	adminAuth := middleware.NewAdminAuth(tokenService)
 	deviceAuth := middleware.NewDeviceAuth(deviceService)
@@ -343,6 +346,11 @@ func main() {
 		private.POST("/:device_id/connect", directory.Connect)
 		private.GET("/:device_id/thumbnail", directory.GetThumbnail)
 		private.PUT("/:device_id/thumbnail", deviceAuth.RequiredHeader(), directory.PutThumbnail)
+		if password := cfg.Security.PrivateServerPassword; password != "" {
+			if err := handler.RegisterPrivateWeb(router, signaling.WebDistFS, directory, hostHandler.GetICEConfig, redisClient, rateLimitService, password); err != nil {
+				log.Fatalf("register private web: %v", err)
+			}
+		}
 		if cfg.Security.PrivateSSHRelay {
 			relay := handler.NewSSHRelayHandler()
 			ssh := router.Group("/v1/private/ssh", apiKeyAuth.RequiredHeader())
@@ -503,6 +511,10 @@ func main() {
 	handler.RegisterAdminUI(router, signaling.WebDistFS)
 
 	router.GET("/", func(c *gin.Context) {
+		if cfg.Security.PrivateServerPassword != "" {
+			c.Redirect(http.StatusFound, "/remote/")
+			return
+		}
 		c.Redirect(http.StatusFound, "/admin/")
 	})
 

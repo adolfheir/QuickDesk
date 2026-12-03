@@ -1,0 +1,12 @@
+**
+!SignalingServer
+!SignalingServer/**
+!WebClient
+!WebClient/**
+**/node_modules
+**/dist
+**/dist-private
+**/.env
+**/.env.*
+**/data
+**/logs

@@ -1,3 +1,4 @@
+import { isDeviceId, privateWebRequest } from './private-web-api.js';
 import { filesFromDataTransfer } from './files/browser-files.js';
 /**
  * remote-main.js - 远程桌面页面入口
@@ -33,6 +34,7 @@ export class RemoteDesktopApp {
         this.touchHandler = null;
         this.clipboardHandler = null;
         this._isMobile = this._detectMobile();
+        this._privateWeb = false;
         this._connectStartTime = 0;
         this._deviceId = '';
         this._connectionRecorded = false;
@@ -91,13 +93,56 @@ export class RemoteDesktopApp {
     }
 
     async init() {
-        this._initRemoteLangSelector();
+        this._privateWeb = window.location.pathname === '/remote/remote.html';
+        if (this._privateWeb) {
+            setLocale('zh-CN', { persist: false });
+            document.getElementById('remoteLangSelect')?.remove();
+            document.getElementById('btnRecord')?.remove();
+            document.getElementById('privateDirectoryLink')?.removeAttribute('hidden');
+        } else {
+            this._initRemoteLangSelector();
+        }
         applyI18n();
 
         const params = new URLSearchParams(window.location.search);
-        const serverUrl = params.get('server') || 'wss://qdsignaling.quickcoder.cc';
+        const serverUrl = this._privateWeb
+            ? window.location.origin.replace(/^http/, 'ws')
+            : params.get('server') || 'wss://qdsignaling.quickcoder.cc';
         const deviceId = params.get('device');
         userApi.setBaseUrl(serverUrl);
+        if (this._privateWeb) {
+            if (!isDeviceId(deviceId)) {
+                this._setConnectionState('failed', '设备编号无效。');
+                return;
+            }
+            try {
+                const response = await privateWebRequest(`devices/${deviceId}/connect`, {
+                    method: 'POST',
+                    signal: AbortSignal.timeout(8000),
+                });
+                if (response.status === 401) {
+                    window.location.replace(`./?device=${deviceId}`);
+                    return;
+                }
+                if (!response.ok) {
+                    this._setConnectionState('failed', response.status === 409 || response.status === 404
+                        ? '该设备已离线或未登记。'
+                        : '无法连接设备，请返回设备列表重试。');
+                    return;
+                }
+                const handoff = await response.json();
+                if (!handoff.signal_token || !handoff.access_code) {
+                    this._setConnectionState('failed', '服务器未提供连接凭据。');
+                    return;
+                }
+                this._remoteOs = typeof handoff.os === 'string' ? handoff.os : '';
+                await this._startSession(serverUrl, deviceId, handoff.access_code, handoff.signal_token, 'H265');
+            } catch {
+                this._setConnectionState('failed', '无法连接设备，请返回设备列表重试。');
+            }
+            return;
+        }
+
         userApi.scheduleProactiveRefresh();
         // §2.18: URL carries a one-shot signal_token (key "st"), NOT the
         // plaintext access_code. The access_code is handed off via
@@ -132,6 +177,10 @@ export class RemoteDesktopApp {
             return;
         }
 
+        await this._startSession(serverUrl, deviceId, accessCode, signalToken, preferredVideoCodec);
+    }
+
+    async _startSession(serverUrl, deviceId, accessCode, signalToken, preferredVideoCodec) {
         document.title = `QuickDesk - ${deviceId}`;
         document.getElementById('connDevice').textContent = deviceId;
 
@@ -155,7 +204,7 @@ export class RemoteDesktopApp {
         }
 
         this._log(t('log.fetchingIce'));
-        const fetcher = new IceConfigFetcher(serverUrl);
+        const fetcher = new IceConfigFetcher(serverUrl, { privateWeb: this._privateWeb });
         const iceServers = await fetcher.getIceServers();
         this._log(t('log.iceServers', { count: iceServers.length }));
 
@@ -437,7 +486,7 @@ export class RemoteDesktopApp {
 
     _recordConnectionResult(status, errorMsg) {
         if (this._connectionRecorded && status === 'success') return; // Don't double-record success
-        if (!userApi.isLoggedIn() || !this._deviceId) return;
+        if (this._privateWeb || !userApi.isLoggedIn() || !this._deviceId) return;
         this._connectionRecorded = true;
 
         const duration = Math.round((Date.now() - this._connectStartTime) / 1000);
@@ -1299,7 +1348,9 @@ export class RemoteDesktopApp {
         }
         this._setConnectionState('failed', t('status.disconnected'));
         setTimeout(() => {
-            if (this._isMobile) {
+            if (this._privateWeb) {
+                window.location.replace('/remote/');
+            } else if (this._isMobile) {
                 if (window.history.length > 1) {
                     window.history.back();
                 } else {

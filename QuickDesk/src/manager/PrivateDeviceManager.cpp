@@ -115,7 +115,11 @@ int PrivateDeviceManager::sshLoopbackPort() const
 
 bool PrivateDeviceManager::configure(const QString& address, const QString& key, int sshPort)
 {
-    QUrl url(address.trimmed(), QUrl::StrictMode);
+    QString input = address.trimmed();
+    if (!input.isEmpty() && !input.contains(QStringLiteral("://")))
+        input.prepend(QStringLiteral("wss://"));
+    QUrl url(input, QUrl::StrictMode);
+    if (url.scheme() == QLatin1String("https")) url.setScheme(QStringLiteral("wss"));
     if (!url.isValid() || url.scheme() != QLatin1String("wss") || url.host().isEmpty()
         || url.host() == QLatin1String("qdsignaling.quickcoder.cc")
         || !url.userInfo().isEmpty() || url.hasQuery() || url.hasFragment()
@@ -194,7 +198,7 @@ void PrivateDeviceManager::refresh()
             m_thumbnails.clear();
             emit devicesChanged();
             if (status == 401 || status == 403)
-                setStatus(tr("请核对服务器 API Key。"));
+                setStatus(tr("请核对服务器密码。"));
             else if (status == 404)
                 setStatus(tr("请在信令服务器启用私有设备目录。"));
             else

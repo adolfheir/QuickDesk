@@ -23,13 +23,14 @@ class L10n {
     'directory.title': '服务器设备',
     'directory.device': '设备',
     'directory.refresh': '刷新设备',
-    'directory.apiKey': '服务器 API Key',
+    'directory.password': '服务器密码',
+    'directory.passwordRequired': '请输入服务器密码。',
     'directory.noDevices': '这台服务器还没有设备。',
     'directory.disabled': '这台服务器尚未启用共享设备目录。请启用该功能或更换服务器。',
     'directory.loadFailed': '无法读取设备列表，请检查服务器设置后重试。',
     'directory.connectFailed': '无法连接设备，请刷新后重试。',
     'directory.saveFailed': '无法保存服务器设置，请重试。',
-    'directory.keyRejected': '服务器拒绝访问，请检查服务器设置中的 API Key。',
+    'directory.passwordRejected': '服务器拒绝访问，请检查服务器设置中的密码。',
     'account.bindHost': '绑定本机到当前账户',
     'account.hostNotReady': '请先在被控页启动本机，完成设备注册后再绑定。',
     'account.bindConfirm': '将设备 {id} 绑定到 {server} 的账户 {account}？如果设备已有归属，此操作会将所有权从原账户转移到当前账户。登录不会自动执行此操作。',
@@ -250,15 +251,16 @@ class L10n {
     'directory.title': 'Server devices',
     'directory.device': 'Device',
     'directory.refresh': 'Refresh devices',
-    'directory.apiKey': 'Server API key',
+    'directory.password': 'Server password',
+    'directory.passwordRequired': 'Enter the server password.',
     'directory.noDevices': 'There are no devices on this server.',
     'directory.loadFailed':
         'Could not load devices. Check the server settings and try again.',
     'directory.connectFailed':
         'Could not connect. Refresh the devices and try again.',
     'directory.saveFailed': 'Could not save the server settings. Try again.',
-    'directory.keyRejected':
-        'The server denied access. Check the API key in server settings.',
+    'directory.passwordRejected':
+        'The server denied access. Check the server password.',
     'account.bindHost': 'Bind this host to my account',
     'account.hostNotReady':
         'Start this host on the Host tab to provision it before binding.',

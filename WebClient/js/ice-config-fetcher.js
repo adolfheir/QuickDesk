@@ -1,3 +1,5 @@
+import { privateWebRequest } from './private-web-api.js';
+
 /**
  * ice-config-fetcher.js - ICE configuration fetcher
  *
@@ -12,7 +14,8 @@ export class IceConfigFetcher {
     /**
      * @param {string} signalingWsUrl - WebSocket signaling server URL (ws:// or wss://)
      */
-    constructor(signalingWsUrl) {
+    constructor(signalingWsUrl, { privateWeb = false } = {}) {
+        this._privateWeb = privateWeb;
         this._httpBaseUrl = wsUrlToHttpUrl(signalingWsUrl);
     }
 
@@ -37,18 +40,16 @@ export class IceConfigFetcher {
 
     /** @private */
     async _fetchFromServer() {
-        const url = this._httpBaseUrl + ICE_CONFIG_PATH;
+        const url = this._privateWeb ? '/remote/api/ice-config' : this._httpBaseUrl + ICE_CONFIG_PATH;
         console.log(`[IceConfigFetcher] Fetching from ${url}`);
 
         const controller = new AbortController();
         const timeoutId = setTimeout(() => controller.abort(), FETCH_TIMEOUT_MS);
 
         try {
-            const resp = await fetch(url, {
-                method: 'GET',
-                signal: controller.signal,
-                cache: 'no-store',
-            });
+            const resp = this._privateWeb
+                ? await privateWebRequest('ice-config', { signal: controller.signal })
+                : await fetch(url, { signal: controller.signal, cache: 'no-store' });
             clearTimeout(timeoutId);
 
             if (!resp.ok) {

@@ -130,6 +130,7 @@ func (h *PrivateDeviceHandler) Connect(c *gin.Context) {
 		"access_code":  device.AccessCode,
 		"signal_token": token,
 		"expires_at":   expires.UTC().Format(time.RFC3339),
+		"os":           device.OS,
 	})
 }
 

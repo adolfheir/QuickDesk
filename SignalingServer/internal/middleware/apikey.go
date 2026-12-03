@@ -18,11 +18,19 @@ type DynamicSettingsProvider interface {
 }
 
 type APIKeyAuth struct {
-	settings DynamicSettingsProvider
+	settings   DynamicSettingsProvider
+	headerOnly bool
+	limiter    *service.RateLimitService
 }
 
 func NewAPIKeyAuth(settings DynamicSettingsProvider) *APIKeyAuth {
 	return &APIKeyAuth{settings: settings}
+}
+
+// NewPrivateServerPasswordAuth uses the server password on the existing
+// native-client header and disables legacy Origin and query fallbacks.
+func NewPrivateServerPasswordAuth(password string, limiter *service.RateLimitService) *APIKeyAuth {
+	return &APIKeyAuth{settings: &staticProvider{apiKey: password}, headerOnly: true, limiter: limiter}
 }
 
 // NewAPIKeyAuthStatic creates an APIKeyAuth with static values (for tests or fallback).
@@ -64,6 +72,9 @@ func (a *APIKeyAuth) validateOrigin(c *gin.Context) bool {
 }
 
 func (a *APIKeyAuth) Required() gin.HandlerFunc {
+	if a.headerOnly {
+		return a.RequiredHeader()
+	}
 	return func(c *gin.Context) {
 		if !a.Enabled() {
 			c.Next()
@@ -85,9 +96,26 @@ func (a *APIKeyAuth) Required() gin.HandlerFunc {
 func (a *APIKeyAuth) RequiredHeader() gin.HandlerFunc {
 	return func(c *gin.Context) {
 		c.Header("Cache-Control", "no-store")
-		apiKey := a.settings.GetAPIKey()
-		if apiKey == "" || subtle.ConstantTimeCompare([]byte(apiKey), []byte(c.GetHeader("X-API-Key"))) != 1 {
-			c.Abort()
+		ctx := c.Request.Context()
+		peerIP := c.RemoteIP()
+		if a.limiter != nil {
+			retryAfter, err := a.limiter.CheckPrivateServerPassword(ctx, peerIP)
+			if err != nil {
+				httpx.Internal(c, "Server password verification temporarily unavailable")
+				return
+			}
+			if retryAfter > 0 {
+				httpx.TooManyRequests(c, service.RLCodeRateLimited, "Too many server password attempts", retryAfter)
+				return
+			}
+		}
+		if !a.validateKeyHeader(c) {
+			if a.limiter != nil && c.GetHeader("X-API-Key") != "" {
+				if err := a.limiter.RecordPrivateServerPasswordFailure(ctx, peerIP); err != nil {
+					httpx.Internal(c, "Server password verification temporarily unavailable")
+					return
+				}
+			}
 			httpx.Forbidden(c, httpx.CodeForbidden, "Invalid or missing X-API-Key")
 			return
 		}
@@ -95,7 +123,15 @@ func (a *APIKeyAuth) RequiredHeader() gin.HandlerFunc {
 	}
 }
 
+func (a *APIKeyAuth) validateKeyHeader(c *gin.Context) bool {
+	apiKey := a.settings.GetAPIKey()
+	return apiKey != "" && subtle.ConstantTimeCompare([]byte(apiKey), []byte(c.GetHeader("X-API-Key"))) == 1
+}
+
 func (a *APIKeyAuth) ValidateRequest(c *gin.Context) bool {
+	if a.headerOnly {
+		return a.validateKeyHeader(c)
+	}
 	if !a.Enabled() {
 		return true
 	}

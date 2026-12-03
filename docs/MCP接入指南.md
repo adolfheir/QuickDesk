@@ -211,6 +211,8 @@ quickdesk-mcp [--ws-url ws://127.0.0.1:9600] [--token YOUR_TOKEN]
 | `screen_diff_summary` | 对比两个 OCR 快照的差异（通过帧哈希标识基线）。返回新出现和消失的文字块列表及人类可读的摘要。在动作前用 `get_ui_state` 记录基线哈希，动作后调用此工具分析变化。 |
 | `assert_screen_state` | 立即（无轮询）断言一组条件是否全部满足。返回每条条件的通过/失败详情。用于高风险动作前的前置条件检查。 |
 
+也可以调用 `observe_screen`。有可读的无障碍控件或文本时返回 AX 树，其他情况自动返回截图及坐标换算尺寸。已知目标是画布、视频或树中缺失的控件时，传 `pixels=true` 可直接获取截图，再通过 `mouse_click` 点击。
+
 #### `get_accessibility_tree`
 
 | 参数 | 类型 | 默认值 | 说明 |

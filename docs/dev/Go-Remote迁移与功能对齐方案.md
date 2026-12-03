@@ -119,9 +119,9 @@ App 增加桌面端 best-effort 帧率/优先最低码率/远端分辨率请求�
 
 ## 私有服务设备目录
 
-信令服务开启 `PRIVATE_DEVICE_HUB=true` 后，私有目录使用服务器 API Key。已注册的被控设备按原有九位设备 ID 共享编号。桌面和移动端显示设备状态与可用的缩略图，点设备卡片时向服务器申请本次连接的凭据。设备编号同时可用于本机 stdio MCP 的 `list_private_devices` 和 `connect_device`。两端都运行 QuickDesk 被控服务时，可以分别发起 A → B 和 B → A 的桌面与 MCP 会话。
+信令服务开启 `PRIVATE_DEVICE_HUB=true` 后，私有目录使用同一个服务器密码。已注册的被控设备按原有九位设备 ID 共享编号。桌面和移动端显示设备状态与可用的缩略图，点设备卡片时向服务器申请本次连接的凭据。设备编号同时可用于本机 stdio MCP 的 `list_private_devices` 和 `connect_device`。两端都运行 QuickDesk 被控服务时，可以分别发起 A → B 和 B → A 的桌面与 MCP 会话。
 
-桌面端以当前登录桌面的主屏生成缩略图，由设备自己的凭据上传，信令服务暂存在 Redis。用户配置服务器地址和 API Key 后，重启桌面端可让被控进程以新配置重新注册。移动端以相同目录连接被控设备，iOS 继续作为主控端。
+桌面端以当前登录桌面的主屏生成缩略图，由设备自己的凭据上传，信令服务暂存在 Redis。用户配置服务器地址和密码后，重启桌面端可让被控进程以新配置重新注册。移动端以相同目录连接被控设备，iOS 继续作为主控端。
 
 `STUN_URLS` 和 `TURN_URLS` 支持多个地址，`TURN_ADDITIONAL_RELAYS_JSON` 可配置使用独立密钥的 TURN 中继。所有候选来自同一个信令服务，ICE 先验证候选是否连通，再按候选优先级选路。多个中继服务可互相补位，谁最终承载流量应从连接统计确认。只跑单端 STUN 探测无法得出双端 TURN 路径延迟。
 
@@ -129,8 +129,18 @@ macOS 的 AX 树由被控侧 Skill Host 读取，MCP 的 `get_accessibility_tree
 
 ### 部署和验收顺序
 
-先给测试信令服务配置 API Key 和 `PRIVATE_DEVICE_HUB=true`，再在客户端设置对应的 WSS 地址和 API Key。桌面端使用中文设备页，私有模式下访问码从不自动刷新，连接时关闭自动隐私屏。现有远控视图继续提供会话内操作。
+先为信令服务设置 `PRIVATE_SERVER_PASSWORD`，再在客户端设置对应的 WSS 地址和服务器密码。桌面端使用中文设备页，私有模式下访问码从不自动刷新，连接时关闭自动隐私屏。现有远控视图继续提供会话内操作。
 
 需要 SSH 时，同时启用 `PRIVATE_SSH_RELAY=true`。桌面构建可设置 `-DQUICKDESK_BUILD_SSH_HELPER=ON`。在每台需要接受 SSH 的机器上准备独立回环 SSH 服务，在 QuickDesk 的服务器设置填入它监听的端口，再通过 OpenSSH 的 `ProxyCommand` 按设备号连接。SSH 用户公钥和主机密钥由 OpenSSH 验证。将端口改回 0 会停用该设备的 SSH 中继。
 
 IPv6 可用主机名及其 AAAA 记录接入，也可在客户端和 STUN/TURN 配置中使用带方括号的 IPv6 地址。生产验收应在两端查看实际选中的 ICE 候选对，核对地址族、直连或中继状态，并在实际网络下比较建连与传输延迟。
+
+### 同服网页入口
+
+信令镜像随服务打包网页。设定 `PRIVATE_SERVER_PASSWORD=123456` 后，可直接在浏览器打开服务器地址，也可以使用同一个地址下的 `/remote/`。网页第一次输入服务器密码，用短期会话打开设备目录。每台在线设备通过各自的设备编号进入远控，原生协议所需的一次性连接凭据由服务自动取得。桌面和手机输入服务器地址及同一密码。
+
+### macOS H.265
+
+Remoting 的 `codex/macos-hevc` 基于公开的 `v1.0.4` 提供了 VideoToolbox 收发、按协商级别缩放、RTP 协商和编码统计。双方能力兼容时选择 H.265，协商时可退回现有编码。Apple Silicon 已完成本机硬件往返验证，覆盖分辨率变更和关键帧。
+
+完整 Chromium 构建需要按标签的 DEPS 同步工具和依赖，并启用 `proprietary_codecs=true enable_hevc_parser_and_hw_decoder=true rtc_use_h265=true`。公开源码的主控产物是独立 CLI。QuickDesk 桌面包使用 Native Messaging 主控，需要对应的构建源码或匹配的发布产物。取得兼容产物后，可用 CMake 的 `QUICKDESK_REMOTING_PACKAGE_URL` 指向平台归档进行装包和两端会话验收。

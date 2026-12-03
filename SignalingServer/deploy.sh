@@ -105,7 +105,7 @@ echo ""
 
 # ---- 1. Build ----
 echo "[1/4] Building Docker image..."
-docker build -t "$IMAGE_NAME" "$SCRIPT_DIR"
+docker build -f "$SCRIPT_DIR/Dockerfile" -t "$IMAGE_NAME" "$SCRIPT_DIR/.."
 
 # ---- 2. Stop old container ----
 if docker ps -a --format '{{.Names}}' | grep -q "^${CONTAINER_NAME}$"; then

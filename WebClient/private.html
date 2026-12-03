@@ -1,0 +1,29 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1">
+    <meta name="color-scheme" content="dark">
+    <title>QuickDesk 远程设备</title>
+    <link rel="stylesheet" href="./src/private-directory.css">
+    <script type="module" src="./js/private-directory.js"></script>
+</head>
+<body>
+    <main>
+        <header>
+            <h1>远程设备</h1>
+            <div id="directory-actions" hidden>
+                <button id="refresh" type="button">刷新</button>
+                <button id="logout" type="button">退出</button>
+            </div>
+        </header>
+        <p id="status" role="status">正在读取设备列表…</p>
+        <form id="login" hidden>
+            <label for="password">服务器密码</label>
+            <input id="password" name="password" type="password" autocomplete="current-password" required>
+            <button type="submit">连接服务器</button>
+        </form>
+        <ul id="devices" aria-label="远程设备列表"></ul>
+    </main>
+</body>
+</html>

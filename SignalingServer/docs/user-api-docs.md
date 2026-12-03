@@ -1005,3 +1005,31 @@ For migration awareness only. Do not call these on a v1 server — they 404.
 /client/:device_id/:access_code        →  /v1/realtime/signal (after :verify)
 /api/v1/user/sync?token=               →  /v1/realtime/events (first-frame auth)
 ```
+
+### Bundled browser remote control
+
+Set `PRIVATE_SERVER_PASSWORD` to enable the private device hub and the browser
+entry at `/remote/`. The server root redirects there in this mode. The admin
+console stays at `/admin/` and authenticates separately. Build the signaling
+image from the repository root with `docker build -f SignalingServer/Dockerfile .`
+to include both bundles.
+
+The native client sends the server password in its existing `X-API-Key`
+header. The password replaces legacy API-key and Origin fallback authentication
+for regular client APIs when set. It is supplied to the browser once through a
+same-origin login request, never in a URL or static bundle. The browser stores
+an opaque 12-hour session as an HttpOnly, SameSite=Strict cookie scoped to
+`/remote/`. Changing the server password invalidates existing browser sessions.
+
+All endpoints below require `X-QuickDesk-Remote: 1`. Requests that change state
+also require a matching same-origin `Origin`. The proxy must preserve the
+browser's Host header including a nonstandard port and support WebSocket upgrades at `/v1/realtime/signal`.
+
+| Method | Browser path | Result |
+| --- | --- | --- |
+| POST | `/remote/api/session` | Accepts JSON `{"password":"…"}` and sets the browser session cookie. |
+| DELETE | `/remote/api/session` | Revokes the browser session and removes the cookie. |
+| GET | `/remote/api/devices` | Returns the authenticated private device directory. |
+| GET | `/remote/api/devices/:device_id/thumbnail` | Returns the authenticated device thumbnail. |
+| POST | `/remote/api/devices/:device_id/connect` | Issues a fresh device access code and one-shot signaling token for the target tab. |
+| GET | `/remote/api/ice-config` | Returns the authenticated ICE server configuration. |

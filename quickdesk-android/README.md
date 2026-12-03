@@ -64,7 +64,7 @@ flutter build apk --release --dart-define=QUICKDESK_API_KEY=your-secret-key
 ## 使用
 
 私有服务器启用 `PRIVATE_DEVICE_HUB=true` 后，在手机的「服务器设置」保存可信的
-`https://` 或 `wss://` 地址与服务器 API Key。设备列表由服务器共享，卡片上的
+`https://` 或 `wss://` 地址与服务器密码。设备列表由服务器共享，卡片上的
 设备编号与其他客户端一致。点击在线设备可直接连接，缩略图出现于服务器有近期预览时。
 Android 可以从「服务器设置」进入「被控」，按系统提示开启无障碍服务、授权屏幕采集。
 私有模式沿用设备的连接凭据，界面省去访问码和刷新按钮，屏幕采集遵循系统隐私授权。

@@ -5,8 +5,9 @@ use rmcp::handler::server::router::prompt::PromptRouter;
 use rmcp::handler::server::tool::ToolRouter;
 use rmcp::handler::server::wrapper::Parameters;
 use rmcp::model::{
-    Annotated, ErrorData, GetPromptRequestParams, GetPromptResult, Implementation,
-    ListPromptsResult, ListResourceTemplatesResult, ListResourcesResult, PaginatedRequestParams,
+    Annotated, CallToolResult, Content, ErrorData, GetPromptRequestParams, GetPromptResult,
+    Implementation, ListPromptsResult, ListResourceTemplatesResult, ListResourcesResult,
+    PaginatedRequestParams,
     PromptMessage, PromptMessageRole, RawResource, RawResourceTemplate, ReadResourceRequestParams,
     ReadResourceResult, ResourceContents, ServerCapabilities, ServerInfo,
 };
@@ -74,6 +75,14 @@ struct ScreenshotParam {
     format: Option<String>,
     /// JPEG quality 1-100 (default: 80)
     quality: Option<i32>,
+}
+
+#[derive(Deserialize, JsonSchema)]
+struct ObserveScreenParam {
+    /// Remote device ID from list_connections.
+    device_id: String,
+    /// Fetch pixels directly when the target is visual or missing from the tree.
+    pixels: Option<bool>,
 }
 
 #[derive(Deserialize, JsonSchema)]
@@ -754,6 +763,91 @@ impl QuickDeskMcpServer {
             Ok(v) => serde_json::to_string_pretty(&v).unwrap_or_default(),
             Err(e) => format!("Error: {e}"),
         }
+    }
+
+    #[tool(description = "Observe the remote screen. Uses the focused Mac window's Accessibility tree when it contains readable interface content, and falls back to a screenshot image with the coordinate dimensions. Set pixels=true for a visual target, canvas, or control missing from the tree. This tool observes only; use mouse_click with the reported coordinate space to act on a pixel target.")]
+    async fn observe_screen(
+        &self,
+        params: Parameters<ObserveScreenParam>,
+    ) -> Result<CallToolResult, ErrorData> {
+        let p = params.0;
+        if let Err(error) = self.check_device_allowed(&p.device_id) {
+            return Ok(CallToolResult::error(vec![Content::text(error)]));
+        }
+
+        let reason = if p.pixels.unwrap_or(false) {
+            "pixels_requested"
+        } else {
+            let response = self
+                .get_accessibility_tree(Parameters(AccessibilityTreeParam {
+                    device_id: p.device_id.clone(),
+                    app: None,
+                    max_depth: None,
+                    max_nodes: None,
+                }))
+                .await;
+            if let Ok(tree) = serde_json::from_str::<serde_json::Value>(&response) {
+                if let Some(nodes) = tree["nodes"].as_array() {
+                    let contains_content = nodes.iter().any(|node| {
+                        let role = node["role"].as_str().unwrap_or_default();
+                        let subrole = node["subrole"].as_str().unwrap_or_default();
+                        !matches!(
+                            role,
+                            "" | "AXWindow" | "AXApplication" | "AXGroup" | "AXWebArea" | "AXScrollArea"
+                        ) && !matches!(
+                            subrole,
+                            "AXCloseButton" | "AXMinimizeButton" | "AXZoomButton" | "AXFullScreenButton"
+                        ) && ["title", "description", "text"].iter().any(|key| {
+                            node[*key].as_str().is_some_and(|text| !text.trim().is_empty())
+                        })
+                    });
+                    if contains_content {
+                        return Ok(CallToolResult::success(vec![Content::text(
+                            json!({"source": "accessibility_tree", "tree": tree}).to_string(),
+                        )]));
+                    }
+                    "no_readable_accessibility_content"
+                } else {
+                    "accessibility_unavailable"
+                }
+            } else {
+                "accessibility_unavailable"
+            }
+        };
+
+        let (screenshot, screen_size) = tokio::join!(
+            self.ws.request(
+                "screenshot",
+                json!({"deviceId": p.device_id, "format": "jpeg", "maxWidth": 1280, "maxHeight": 800}),
+            ),
+            self.ws.request("getScreenSize", json!({"deviceId": p.device_id})),
+        );
+        let screenshot = match screenshot {
+            Ok(image) => image,
+            Err(error) => return Ok(CallToolResult::error(vec![Content::text(error)])),
+        };
+        let Some(data) = screenshot["data"].as_str().filter(|data| !data.is_empty()) else {
+            return Ok(CallToolResult::error(vec![Content::text(
+                "The remote screen returned no image.",
+            )]));
+        };
+        let coordinate_size = screen_size.ok().filter(|size| {
+            size["width"].as_u64().is_some_and(|width| width > 0)
+                && size["height"].as_u64().is_some_and(|height| height > 0)
+        });
+        Ok(CallToolResult::success(vec![
+            Content::text(
+                json!({
+                    "source": "screenshot",
+                    "reason": reason,
+                    "image_width": screenshot["width"],
+                    "image_height": screenshot["height"],
+                    "coordinate_size": coordinate_size,
+                })
+                .to_string(),
+            ),
+            Content::image(data, "image/jpeg"),
+        ]))
     }
 
     #[tool(description = "Click at coordinates on the remote desktop.")]
