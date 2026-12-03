@@ -5,7 +5,6 @@
 #ifndef QUICKDESK_API_SKILLHANDLER_H
 #define QUICKDESK_API_SKILLHANDLER_H
 
-#include <QAtomicInt>
 #include <QJsonObject>
 #include <QMap>
 #include <QMutex>
@@ -49,12 +48,10 @@ private:
                             const QJsonObject& payload,
                             int timeoutMs = 10000);
 
-    QString nextRequestId();
-
     MainController* m_controller;
-    QAtomicInt      m_nextId{1};
 
     struct PendingRequest {
+        QString         deviceId;
         QMutex*         mutex  = nullptr;
         QWaitCondition* cond   = nullptr;
         QJsonObject*    result = nullptr;

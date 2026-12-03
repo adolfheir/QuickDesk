@@ -24,6 +24,7 @@ set(MANAGER_SOURCES
     src/manager/SkillHostManager.cpp
     src/manager/AuthManager.cpp
     src/manager/CloudDeviceManager.cpp
+    src/manager/PrivateDeviceManager.cpp
 )
 
 set(MANAGER_HEADERS
@@ -42,6 +43,7 @@ set(MANAGER_HEADERS
     src/manager/SkillHostManager.h
     src/manager/AuthManager.h
     src/manager/CloudDeviceManager.h
+    src/manager/PrivateDeviceManager.h
 )
 
 set(CONTROLLER_SOURCES
@@ -194,6 +196,7 @@ qt_add_qml_module(QuickDesk
         qml/views/Example.qml
         qml/pages/RemoteControlPage.qml
         qml/pages/SettingsPage.qml
+        qml/pages/PrivateDevicesPage.qml
         qml/pages/AboutPage.qml
         qml/pages/DeviceListPage.qml
         qml/pages/McpConfigPopup.qml
@@ -363,6 +366,24 @@ if(RAPIDOCR_FOUND AND EXISTS "${RAPIDOCR_MODEL_DIR}")
 endif()
 
 include(GNUInstallDirs)
+option(QUICKDESK_BUILD_SSH_HELPER "Build the private SSH relay helper alongside QuickDesk" OFF)
+if(QUICKDESK_BUILD_SSH_HELPER)
+    find_program(QUICKDESK_GO_EXECUTABLE go REQUIRED)
+    if(QD_CPU_ARCH STREQUAL "arm64")
+        set(QUICKDESK_SSH_GOARCH arm64)
+    else()
+        set(QUICKDESK_SSH_GOARCH amd64)
+    endif()
+    add_custom_target(quickdesk_ssh_helper ALL
+        COMMAND ${CMAKE_COMMAND} -E env "GOARCH=${QUICKDESK_SSH_GOARCH}" "CGO_ENABLED=0"
+            "${QUICKDESK_GO_EXECUTABLE}" build -trimpath
+            -o "$<TARGET_FILE_DIR:QuickDesk>/quickdesk-ssh${CMAKE_EXECUTABLE_SUFFIX}"
+            ./cmd/quickdesk-ssh
+        WORKING_DIRECTORY "${CMAKE_SOURCE_DIR}/SignalingServer"
+        DEPENDS QuickDesk
+        VERBATIM)
+endif()
+
 install(TARGETS QuickDesk
     BUNDLE DESTINATION .
     LIBRARY DESTINATION ${CMAKE_INSTALL_LIBDIR}

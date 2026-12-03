@@ -93,6 +93,13 @@ void ApiHandler::registerHandlers() {
     };
 
     // Connection management
+    m_handlers["listPrivateDevices"] = [this](const QJsonObject&) {
+        auto* directory = m_controller->privateDeviceManager();
+        if (!directory->configured())
+            return makeError(404, "No private signaling server configured");
+        directory->refresh();
+        return makeResult({{"devices", directory->directory()}, {"status", directory->status()}});
+    };
     m_handlers["listConnections"] = [this](const QJsonObject& p) {
         return handleListConnections(p);
     };
@@ -363,11 +370,20 @@ QJsonObject ApiHandler::handleGetConnectionInfo(const QJsonObject& params) {
 QJsonObject ApiHandler::handleConnectToHost(const QJsonObject& params) {
     auto deviceId = params["deviceId"].toString();
     auto accessCode = params["accessCode"].toString();
-    if (deviceId.isEmpty() || accessCode.isEmpty()) {
-        return makeError(400, "Missing 'deviceId' or 'accessCode'");
+    if (deviceId.isEmpty()) {
+        return makeError(400, "Missing 'deviceId'");
     }
 
     auto serverUrl = params["serverUrl"].toString();
+    if (accessCode.isEmpty()) {
+        if (!serverUrl.isEmpty() && serverUrl != m_controller->serverManager()->serverUrl())
+            return makeError(400, "Private connections use the configured signaling server");
+        const auto result = m_controller->connectToPrivateHost(
+            deviceId, params["showWindow"].toBool(true));
+        if (result.isEmpty())
+            return makeError(400, "Private connection unavailable for this device");
+        return makeResult({{"deviceId", result}});
+    }
     auto result = m_controller->connectToRemoteHost(
         deviceId, accessCode, serverUrl);
 

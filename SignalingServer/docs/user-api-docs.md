@@ -849,6 +849,135 @@ Event envelope (always present):
 
 ---
 
+## Private device directory
+
+Enable `PRIVATE_DEVICE_HUB=true` on the private signaling server and configure
+an API key (`API_KEY` for initial setup, or the admin security settings). Each
+desktop or mobile client sends `X-API-Key` on these requests over HTTPS. All
+key holders can connect to all listed devices. The Origin allowlist and query
+parameters cannot authorize these endpoints. When the mode is off, these
+routes are unregistered.
+
+| Method and path | Result |
+|---|---|
+| `GET /v1/private/devices` | `{"devices":[{"device_id":"123456789","display_name":"Studio Mac","os":"macOS","online":true}]}`. `thumbnail_updated_at` is present when a recent JPEG is cached and uses RFC 3339. The server returns all provisioned hosts that have published a connection code, including unbound and offline devices. `device_id` is the stable, shared nine-digit device number. |
+| `POST /v1/private/devices/:device_id/connect` | Request body is empty. Returns `{"signal_token":"…","expires_at":"…","access_code":"…"}`. Use the short-lived signal token for WebSocket authentication and pass the host's current access code to the existing encrypted remoting handshake. The UI does not ask for a per-device code. |
+| `GET /v1/private/devices/:device_id/thumbnail` | Returns raw `image/jpeg` or HTTP 404 when no recent thumbnail exists. |
+| `PUT /v1/private/devices/:device_id/thumbnail` | The host sends its own `Authorization: Bearer <device_secret>` plus `X-API-Key`. The body is `image/jpeg`, up to 128 KiB with neither edge exceeding 512 pixels. Returns HTTP 204. The thumbnail expires after 10 minutes. |
+
+Private responses use `Cache-Control: no-store`. Reject responses use the standard
+problem format. An invalid key yields `403 FORBIDDEN`, an unknown device yields
+`404 DEVICE_NOT_FOUND`, and attempting to connect before the host is ready
+yields `409 HOST_OFFLINE`.
+
+### Multiple STUN and TURN servers
+
+The signaling server sends all configured ICE candidates from `GET /v1/ice-config`.
+`STUN_URLS` and `TURN_URLS` accept comma-separated addresses. For example, if both
+TURN servers share the same coturn REST secret:
+
+```dotenv
+STUN_URLS=stun:45.93.31.90:3478,stun:35.213.42.2:3478
+TURN_URLS=turn:45.93.31.90:3478?transport=udp,turn:35.213.42.2:3478?transport=udp,turn:45.93.31.90:3478?transport=tcp,turn:35.213.42.2:3478?transport=tcp
+```
+
+If the first relay is already configured and the second uses its own coturn
+`static-auth-secret`, set `TURN_ADDITIONAL_RELAYS_JSON` on the signaling service:
+
+```dotenv
+TURN_ADDITIONAL_RELAYS_JSON=[{"urls":["turn:35.213.42.2:3478?transport=udp","turn:35.213.42.2:3478?transport=tcp"],"auth_secret":"replace-with-second-coturn-secret"}]
+```
+
+Edit existing STUN/TURN URLs in the admin settings if they were already
+persisted, then restart the signaling service when changing the additional
+relay groups. All groups use the same configured credential lifetime. Set
+the addresses and transports to those actually listening on the relays.
+The clients negotiate direct and relayed paths using ICE connectivity
+checks and candidate priorities. Relay order in the configuration is not a
+guarantee of the lowest RTT. The device directory and signaling tokens still
+belong to one signaling deployment. [ICE connectivity checks and candidate
+pair priority](https://www.rfc-editor.org/rfc/rfc8445.html#section-6.1.2.1).
+
+### IPv6 addresses
+
+Use brackets around IPv6 literals in server URLs and STUN/TURN URIs,
+including entries in `TURN_ADDITIONAL_RELAYS_JSON`. For example,
+`wss://[2001:db8::10]:8443`, `stun:[2001:db8::20]:3478`, and
+`turn:[2001:db8::20]:3478?transport=udp`. The IPv6 addresses here are
+documentation examples. For TLS use a name with an AAAA record and a matching
+certificate, or provision a certificate valid for the literal address.
+
+The host-only environment settings take addresses without a port, such as
+`SERVER_HOST=::1` for IPv6 loopback and `SERVER_HOST=::` for an IPv6
+wildcard listener. `REDIS_HOST` and `DB_HOST` can take `::1` when those
+services listen on IPv6 loopback. For external IPv6 connectivity, make the
+reverse proxy and coturn listen on their IPv6 addresses and allow the
+corresponding signaling, TURN and relay traffic.
+
+### SSH relay
+
+Set `PRIVATE_SSH_RELAY=true` alongside `PRIVATE_DEVICE_HUB=true` on the
+private signaling server. Build the helper with
+`go build -o quickdesk-ssh ./cmd/quickdesk-ssh` from the `SignalingServer`
+directory. Desktop builds can include the helper with the optional CMake
+switch `-DQUICKDESK_BUILD_SSH_HELPER=ON`. Ensure the HTTPS reverse proxy
+forwards WebSocket upgrades under `/v1/private/ssh/`.
+
+Run a standalone SSH server on the target's loopback interface with public
+key authentication, a known host key and a port of your choice. On desktop,
+set the optional SSH loopback port in the server settings. With the helper
+bundled or on `PATH`, QuickDesk starts it when the host credentials are
+ready and supplies the server API key and device secret to its environment.
+The port defaults to `0`, which disables the host helper. Changing the port
+does not require restarting the signaling server. Restart signaling after
+changing its environment flags.
+
+For a standalone launch, supply `QD_SSH_API_KEY` and
+`QD_SSH_DEVICE_SECRET` to the helper's environment using your local launcher
+or secret manager. The latter is the current device secret for that host.
+
+```sh
+quickdesk-ssh host --server wss://my-quickdesk.example --device-id 123456789 --local-port 2222
+```
+
+Configure the incoming SSH user and trusted host key in your local OpenSSH
+settings. For example, with the matching QuickDesk API key in
+`QD_SSH_API_KEY` on the controller:
+
+```sshconfig
+Host studio-mac
+    HostName studio-mac
+    User developer
+    HostKeyAlias studio-mac
+    ProxyCommand /absolute/path/quickdesk-ssh proxy --server wss://my-quickdesk.example --device-id 123456789
+```
+
+Run `ssh studio-mac`. The helper forwards bytes to the host's configured
+loopback port. OpenSSH still verifies the SSH host key and authenticates the
+SSH user. To connect in the other direction, run the same host setup on the
+other computer and point a local ProxyCommand at that computer's device
+number. A standalone loopback SSH server works with macOS Remote Login off. The host
+helper tries `127.0.0.1` first and falls back to `::1` on the same configured
+port if the IPv4 connection cannot be opened.
+
+Each session is paired on one signaling instance. If there are multiple
+signaling instances, route `/v1/private/ssh/` to one instance. Removing the
+host helper closes its active relays. Each registered host supports four
+concurrent streams, with a server limit of 64 streams and a maximum session
+lifetime of 24 hours.
+
+| WebSocket upgrade path | Authorization |
+|---|---|
+| `GET /v1/private/ssh/hosts/:device_id` | `X-API-Key` and the target device's Bearer secret. The persistent socket receives text invitations containing `session_id`. |
+| `GET /v1/private/ssh/devices/:device_id` | `X-API-Key`. Opens one SSH stream and requests a matching host endpoint. |
+| `GET /v1/private/ssh/hosts/:device_id/sessions/:session_id` | `X-API-Key` and the target device's Bearer secret. Attaches to the matching pending stream once. |
+
+Paired sockets exchange binary messages of up to 32 KiB. An empty binary
+message marks a half-close. The signaling process relays encrypted SSH bytes
+and does not establish SSH sessions itself.
+
+---
+
 ## Appendix: removed pre-refactor routes
 
 For migration awareness only. Do not call these on a v1 server — they 404.

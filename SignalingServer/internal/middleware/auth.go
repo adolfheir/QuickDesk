@@ -159,13 +159,22 @@ func NewDeviceAuth(devices *service.DeviceService) *DeviceAuth {
 // device referenced in the URL parameter `device_id`. Sets ctxKeyDeviceID
 // on success.
 func (a *DeviceAuth) Required() gin.HandlerFunc {
+	return a.required(bearerOrQuery)
+}
+
+// RequiredHeader restricts authentication to the Authorization header.
+func (a *DeviceAuth) RequiredHeader() gin.HandlerFunc {
+	return a.required(bearerHeader)
+}
+
+func (a *DeviceAuth) required(readSecret func(*gin.Context) string) gin.HandlerFunc {
 	return func(c *gin.Context) {
 		deviceID := c.Param("device_id")
 		if deviceID == "" {
 			httpx.BadRequest(c, httpx.CodeInvalidRequest, "device_id is required in path")
 			return
 		}
-		secret := bearerOrQuery(c)
+		secret := readSecret(c)
 		if secret == "" {
 			observability.Event("device_auth", "rejected", map[string]interface{}{"device_id": deviceID, "reason": "missing_secret", "request_id": c.GetString("request_id")})
 			httpx.Unauthorized(c, httpx.CodeUnauthorized, "Missing device secret")
@@ -208,14 +217,17 @@ func MustDeviceID(c *gin.Context) string {
 // Query support is intentional for things like sync WS clients that can't
 // set headers easily; production paths should always use the header.
 func bearerOrQuery(c *gin.Context) string {
-	auth := c.GetHeader("Authorization")
-	if strings.HasPrefix(auth, "Bearer ") {
-		t := strings.TrimSpace(strings.TrimPrefix(auth, "Bearer "))
-		if t != "" {
-			return t
-		}
+	if token := bearerHeader(c); token != "" {
+		return token
 	}
 	return strings.TrimSpace(c.Query("token"))
+}
+
+func bearerHeader(c *gin.Context) string {
+	if token, ok := strings.CutPrefix(c.GetHeader("Authorization"), "Bearer "); ok {
+		return strings.TrimSpace(token)
+	}
+	return ""
 }
 
 // _ keeps net/http imported for future helpers (status constants used

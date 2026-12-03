@@ -116,3 +116,21 @@ App 增加桌面端 best-effort 帧率/优先最低码率/远端分辨率请求�
 - Ctrl+Alt+Del 等系统特殊路径继续使用现有远端动作按钮；全屏物理键捕获不是任意系统组合键保证。跨机器/macOS 实际输入法及长时断网恢复仍需实机验收。
 
 开发联调：Qt Debug 默认搜索 Debug remoting；本次 Release 客户端可通过进程环境 `QUICKDESK_CLIENT_PATH=D:\chromium\remoting\src\out\Release\quickdesk_client.exe` 显式选择，避免覆盖旧 Debug 或随包二进制。未设置时保持原搜索顺序。
+
+## 私有服务设备目录
+
+信令服务开启 `PRIVATE_DEVICE_HUB=true` 后，私有目录使用服务器 API Key。已注册的被控设备按原有九位设备 ID 共享编号。桌面和移动端显示设备状态与可用的缩略图，点设备卡片时向服务器申请本次连接的凭据。设备编号同时可用于本机 stdio MCP 的 `list_private_devices` 和 `connect_device`。两端都运行 QuickDesk 被控服务时，可以分别发起 A → B 和 B → A 的桌面与 MCP 会话。
+
+桌面端以当前登录桌面的主屏生成缩略图，由设备自己的凭据上传，信令服务暂存在 Redis。用户配置服务器地址和 API Key 后，重启桌面端可让被控进程以新配置重新注册。移动端以相同目录连接被控设备，iOS 继续作为主控端。
+
+`STUN_URLS` 和 `TURN_URLS` 支持多个地址，`TURN_ADDITIONAL_RELAYS_JSON` 可配置使用独立密钥的 TURN 中继。所有候选来自同一个信令服务，ICE 先验证候选是否连通，再按候选优先级选路。多个中继服务可互相补位，谁最终承载流量应从连接统计确认。只跑单端 STUN 探测无法得出双端 TURN 路径延迟。
+
+macOS 的 AX 树由被控侧 Skill Host 读取，MCP 的 `get_accessibility_tree` 可与已有截图工具搭配。被控端需授权 macOS 辅助功能。原生桌面 Remoting 的编码工厂仍需实现并验证 H.265，才能向桌面和手机发送可协商的 H.265 视频。移动端可根据接收端能力调整协商顺序。
+
+### 部署和验收顺序
+
+先给测试信令服务配置 API Key 和 `PRIVATE_DEVICE_HUB=true`，再在客户端设置对应的 WSS 地址和 API Key。桌面端使用中文设备页，私有模式下访问码从不自动刷新，连接时关闭自动隐私屏。现有远控视图继续提供会话内操作。
+
+需要 SSH 时，同时启用 `PRIVATE_SSH_RELAY=true`。桌面构建可设置 `-DQUICKDESK_BUILD_SSH_HELPER=ON`。在每台需要接受 SSH 的机器上准备独立回环 SSH 服务，在 QuickDesk 的服务器设置填入它监听的端口，再通过 OpenSSH 的 `ProxyCommand` 按设备号连接。SSH 用户公钥和主机密钥由 OpenSSH 验证。将端口改回 0 会停用该设备的 SSH 中继。
+
+IPv6 可用主机名及其 AAAA 记录接入，也可在客户端和 STUN/TURN 配置中使用带方括号的 IPv6 地址。生产验收应在两端查看实际选中的 ICE 候选对，核对地址族、直连或中继状态，并在实际网络下比较建连与传输延迟。

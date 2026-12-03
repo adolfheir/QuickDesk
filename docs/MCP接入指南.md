@@ -185,17 +185,21 @@ quickdesk-mcp [--ws-url ws://127.0.0.1:9600] [--token YOUR_TOKEN]
 
 | 工具 | 说明 |
 |------|------|
-| `connect_device` | 通过设备 ID + 访问码连接远程设备。返回 `device_id`（与稳定设备标识一致），后续所有操作均使用该值。设置 `show_window=false` 可进行后台无界面自动化。 |
+| `list_private_devices` | 通过本机 stdio MCP 查看已配置私有服务器的共享设备、固定设备编号和在线状态。 |
+| `connect_device` | 输入共享设备编号，可带 `#` 前缀。通过本机 stdio MCP 连接已配置的私有服务器设备时，可省略 `access_code`。传统连接仍需要访问码。后续工具使用返回的设备 ID。设置 `show_window=false` 可在后台连接。 |
 | `disconnect_device` | 按 `device_id` 断开对应远程会话。 |
 | `disconnect_all` | 断开所有活跃连接。 |
 | `list_connections` | 列出所有活跃连接及其设备 ID 和状态。 |
 | `get_connection_info` | 获取指定活跃连接的详细信息（以 `device_id` 为键）。 |
+
+双向使用 MCP 时，两台电脑分别运行本机 MCP，并各自连接对端设备。需要执行技能的电脑要启用 AI Agent。
 
 ### 视觉与屏幕
 
 | 工具 | 说明 |
 |------|------|
 | `screenshot` | 截取远程屏幕。返回 base64 图像。使用 `max_width` 缩小图片以加速传输和 AI 处理。 |
+| `get_accessibility_tree` | 读取远端 Mac 当前窗口的原生辅助功能树。结合截图查看布局和自绘内容。 |
 | `get_screen_size` | 获取远程桌面分辨率（宽 × 高）。 |
 | `get_screen_text` | 对当前远程桌面帧执行 OCR（PP-OCRv4）。返回所有识别到的文字块，含边界框、中心坐标和置信度。结果按帧哈希缓存——对同一帧多次调用无额外开销。 |
 | `find_element` | 通过可见文字查找 UI 元素。返回所有匹配的文字块及其边界框和中心坐标。支持部分匹配（默认）和精确匹配。 |
@@ -206,6 +210,17 @@ quickdesk-mcp [--ws-url ws://127.0.0.1:9600] [--token YOUR_TOKEN]
 | `verify_action_result` | 执行动作后验证一组条件是否全部满足。自动轮询 OCR 和窗口状态，直到全部通过或超时。返回每条条件的通过/失败详情及汇总描述。用于动作后的带重试验证。 |
 | `screen_diff_summary` | 对比两个 OCR 快照的差异（通过帧哈希标识基线）。返回新出现和消失的文字块列表及人类可读的摘要。在动作前用 `get_ui_state` 记录基线哈希，动作后调用此工具分析变化。 |
 | `assert_screen_state` | 立即（无轮询）断言一组条件是否全部满足。返回每条条件的通过/失败详情。用于高风险动作前的前置条件检查。 |
+
+#### `get_accessibility_tree`
+
+| 参数 | 类型 | 默认值 | 说明 |
+|------|------|--------|------|
+| `device_id` | string | 必填 | `list_connections` 返回的已连接 Mac 的设备 ID |
+| `app` | string | 前台应用 | 正在运行的应用的准确名称或 Bundle ID |
+| `max_depth` | integer | 6 | 从窗口向下读取的层数，范围 1 到 10 |
+| `max_nodes` | integer | 100 | 最多返回的节点数，范围 1 到 200 |
+
+在远端 Mac 的 QuickDesk 启用 AI Agent，并在 macOS「系统设置」里给 QuickDesk 授予辅助功能权限。结果包括应用名、Bundle ID、节点和父节点 ID，以及是否截断的标记 `truncated`。节点返回应用提供的角色、标签、焦点和启用状态等信息。密码字段会脱敏，可编辑输入值不读取。节点 ID 仅在该次快照中表示树的层级。树中缺少控件或需要确认画面时，可以补用截图和 OCR。
 
 #### `get_screen_text`
 

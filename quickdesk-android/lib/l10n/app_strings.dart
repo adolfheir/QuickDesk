@@ -1,7 +1,6 @@
 /// app_strings.dart - 轻量 i18n（中/英），无需代码生成
 ///
-/// 全局 `L10n.t(key, {params})` 取当前语言文案；`{name}` 占位用 params 替换。
-/// 语言切换见 locale_controller.dart（切换后重建整棵 MaterialApp）。
+/// 应用界面使用中文，`L10n.t` 用传入的参数替换文案中的占位符。
 library;
 
 enum AppLocale { zh, en }
@@ -21,6 +20,16 @@ class L10n {
   }
 
   static const Map<String, String> _zh = {
+    'directory.title': '服务器设备',
+    'directory.device': '设备',
+    'directory.refresh': '刷新设备',
+    'directory.apiKey': '服务器 API Key',
+    'directory.noDevices': '这台服务器还没有设备。',
+    'directory.disabled': '这台服务器尚未启用共享设备目录。请启用该功能或更换服务器。',
+    'directory.loadFailed': '无法读取设备列表，请检查服务器设置后重试。',
+    'directory.connectFailed': '无法连接设备，请刷新后重试。',
+    'directory.saveFailed': '无法保存服务器设置，请重试。',
+    'directory.keyRejected': '服务器拒绝访问，请检查服务器设置中的 API Key。',
     'account.bindHost': '绑定本机到当前账户',
     'account.hostNotReady': '请先在被控页启动本机，完成设备注册后再绑定。',
     'account.bindConfirm': '将设备 {id} 绑定到 {server} 的账户 {account}？如果设备已有归属，此操作会将所有权从原账户转移到当前账户。登录不会自动执行此操作。',
@@ -37,7 +46,7 @@ class L10n {
     'quality.resolution': '请求远端分辨率（96 DPI）',
     'quality.auto': '自动',
     'quality.codec': '首选编码器（下次连接）',
-    'quality.codecHint': '保留所有回退编码器；本机或远端不支持时使用默认协商。',
+    'quality.codecHint': '自动优先协商 H.265，并保留其他可用编码器。',
     'quality.saveFailed': '无法保存编码器设置',
     'quality.close': '关闭',
     'host.clients': '已连接客户端',
@@ -238,6 +247,18 @@ class L10n {
   };
 
   static const Map<String, String> _en = {
+    'directory.title': 'Server devices',
+    'directory.device': 'Device',
+    'directory.refresh': 'Refresh devices',
+    'directory.apiKey': 'Server API key',
+    'directory.noDevices': 'There are no devices on this server.',
+    'directory.loadFailed':
+        'Could not load devices. Check the server settings and try again.',
+    'directory.connectFailed':
+        'Could not connect. Refresh the devices and try again.',
+    'directory.saveFailed': 'Could not save the server settings. Try again.',
+    'directory.keyRejected':
+        'The server denied access. Check the API key in server settings.',
     'account.bindHost': 'Bind this host to my account',
     'account.hostNotReady':
         'Start this host on the Host tab to provision it before binding.',
@@ -254,7 +275,7 @@ class L10n {
     'quality.resolution': 'Request host resolution (96 DPI)',
     'quality.auto': 'Automatic',
     'quality.codec': 'Preferred codec (next connection)',
-    'quality.codecHint': 'All fallback codecs are retained. Unsupported preferences use default negotiation.',
+    'quality.codecHint': 'Auto prefers H.265 while retaining all available fallback codecs.',
     'quality.saveFailed': 'Could not save codec preference',
     'quality.close': 'Close',
     'host.clients': 'Connected clients',

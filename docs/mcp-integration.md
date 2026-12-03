@@ -185,17 +185,21 @@ Once configured, your AI agent can use QuickDesk tools directly. Example convers
 
 | Tool | Description |
 |------|-------------|
-| `connect_device` | Connect to a remote device by device ID + access code. Returns `device_id` (the same stable device identifier). Use it for all later tool calls. Set `show_window=false` for headless automation. |
+| `list_private_devices` | Use local stdio MCP to list the configured private server's shared devices, stable device numbers and online state. |
+| `connect_device` | Connect using a shared device number with an optional `#` prefix. Omit `access_code` when connecting to the configured private server via local stdio MCP. Supply the code for a legacy connection. Use the returned device ID for later tool calls. Set `show_window=false` for a background connection. |
 | `disconnect_device` | Disconnect the remote session for a given `device_id`. |
 | `disconnect_all` | Disconnect all active remote connections. |
 | `list_connections` | List all active connections with their device IDs and states. |
 | `get_connection_info` | Get detailed info for a specific active connection (keyed by `device_id`). |
+
+For MCP access in both directions, run the local MCP bridge on both computers and connect to the peer from each side. Enable AI Agent on the computer that executes the requested skill.
 
 ### Vision & Screen
 
 | Tool | Description |
 |------|-------------|
 | `screenshot` | Capture the remote screen. Returns base64 image. Use `max_width` to scale down for faster processing. |
+| `get_accessibility_tree` | Read the focused window's native macOS Accessibility nodes. Combine with a screenshot for layout and custom-drawn content. |
 | `get_screen_size` | Get the remote desktop resolution (width × height). |
 | `get_screen_text` | Run OCR (PP-OCRv4) on the current remote desktop frame. Returns all recognized text blocks with bounding boxes, center coordinates, and confidence scores. Results are cached by frame hash — calling this multiple times on the same frame is free. |
 | `find_element` | Find a UI element by its visible text using OCR. Returns all matching text blocks with bounding boxes and center coordinates. Supports partial match (default) and exact match. |
@@ -206,6 +210,17 @@ Once configured, your AI agent can use QuickDesk tools directly. Example convers
 | `verify_action_result` | Verify that a set of conditions are met after performing an action. Polls OCR and window state until all conditions pass or the timeout elapses. Returns `allPassed=true` with per-condition detail, or `allPassed=false` with a failure summary. For post-action verification with retries. |
 | `screen_diff_summary` | Compare the current screen's OCR state against a previous snapshot identified by `from_hash`. Returns a structured diff listing text blocks that appeared or disappeared between the two frames, plus a human-readable summary. Use `get_ui_state` to capture the baseline `frame_hash` before an action. |
 | `assert_screen_state` | Immediately assert that a set of conditions are all satisfied on the current screen without any polling. Returns `allPassed=true/false` with per-condition detail and a summary. Use as a pre-condition check before a risky action. |
+
+#### `get_accessibility_tree`
+
+| Parameter | Type | Default | Description |
+|-----------|------|---------|-------------|
+| `device_id` | string | Required | Connected Mac's device ID from `list_connections` |
+| `app` | string | Frontmost application | Exact name or bundle ID of a running application |
+| `max_depth` | integer | 6 | Depth below the window, from 1 to 10 |
+| `max_nodes` | integer | 100 | Maximum number of nodes, from 1 to 200 |
+
+Run QuickDesk with AI Agent enabled on the remote Mac and allow QuickDesk Accessibility access in macOS System Settings. The result includes the app name, bundle ID, a list of nodes with IDs and parent IDs, and a `truncated` flag. Nodes provide roles, labels, focus and enabled state when the app exposes them. Secure inputs are redacted, and editable values are omitted. Node IDs describe this snapshot. Use a screenshot or the OCR tools for visual content or controls missing from the tree.
 
 #### `get_screen_text`
 

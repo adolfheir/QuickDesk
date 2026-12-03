@@ -73,7 +73,9 @@ void main() {
     expect(channel.sent.length, 3);
   });
 
-  test('codec preference preserves supported fallbacks and invalid storage defaults', () async {
+  test(
+      'codec preference preserves supported fallbacks and invalid storage defaults',
+      () async {
     final codecs = ['video/VP8', 'video/rtx', 'video/H264', 'video/red'];
     expect(preferCodec(codecs, 'h264', (value) => value), [
       'video/H264',
@@ -82,7 +84,13 @@ void main() {
       'video/red',
     ]);
     expect(preferCodec(codecs, 'AV1', (value) => value), codecs);
+    expect(preferCodec([...codecs, 'video/H265'], 'H265', (value) => value), [
+      'video/H265',
+      ...codecs,
+    ]);
     expect(codecs.first, 'video/VP8');
+    await QualitySettings.saveCodec('H265');
+    expect(await QualitySettings.loadCodec(), 'H265');
     await QualitySettings.saveCodec('VP9');
     expect(await QualitySettings.loadCodec(), 'VP9');
     expect(() => QualitySettings.saveCodec('unknown'), throwsArgumentError);

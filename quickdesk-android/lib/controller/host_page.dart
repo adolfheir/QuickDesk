@@ -15,7 +15,9 @@ import '../l10n/app_strings.dart';
 import '../protocol/host_session.dart';
 
 class HostPage extends StatefulWidget {
-  const HostPage({super.key});
+  final bool privateDirectory;
+
+  const HostPage({super.key, this.privateDirectory = false});
 
   @override
   State<HostPage> createState() => _HostPageState();
@@ -225,7 +227,8 @@ class _HostPageState extends State<HostPage> {
           _buildStatusCard(scheme),
           const SizedBox(height: 24),
 
-          if (_status.deviceId != null) _buildCredentialCard(scheme),
+          if (_status.deviceId != null && !widget.privateDirectory)
+            _buildCredentialCard(scheme),
 
           const SizedBox(height: 16),
           _buildBackendCard(scheme),

@@ -340,6 +340,7 @@ impl TrustEngine {
             | "getHostInfo" | "getStatus" | "getPerformanceStats"
             | "get_system_info" | "list_processes" | "list_directory"
             | "get_file_info" | "read_file" | "skill_list_tools"
+            | "get_accessibility_tree"
             | "getClipboard" | "wait_for_event" => RiskLevel::Safe,
 
             "clickText" | "typeText" | "pressKey" | "scrollScreen"

@@ -109,6 +109,9 @@ class VideoStatsCollector {
       _prevTs = nowTs;
     }
 
+    final transport = byId[inboundVideo?['transportId']?.toString()]?.values;
+    final selectedPairId = transport?['selectedCandidatePairId']?.toString();
+    candidatePair = byId[selectedPairId]?.values ?? candidatePair;
     if (candidatePair != null) {
       data.rttMs = (_double(candidatePair['currentRoundTripTime']) * 1000).round();
       final localId = candidatePair['localCandidateId']?.toString();
@@ -131,14 +134,14 @@ class VideoStatsCollector {
   }
 
   String _routeLabel(String localType, String remoteType) {
-    if (localType == 'relay' || remoteType == 'relay') return 'Relay (TURN)';
+    if (localType == 'relay' || remoteType == 'relay') return '中继（TURN）';
     if (localType == 'srflx' ||
         localType == 'prflx' ||
         remoteType == 'srflx' ||
         remoteType == 'prflx') {
-      return 'P2P (STUN)';
+      return '打洞直连（STUN）';
     }
-    if (localType == 'host' && remoteType == 'host') return 'P2P (Direct)';
+    if (localType == 'host' && remoteType == 'host') return '直接连接（P2P）';
     return '—';
   }
 

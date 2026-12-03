@@ -14,7 +14,7 @@ List<T> preferCodec<T>(
 }
 
 class QualitySettings {
-  static const codecs = ['', 'H264', 'VP8', 'VP9', 'AV1'];
+  static const codecs = ['', 'H265', 'H264', 'VP8', 'VP9', 'AV1'];
   static const _codecKey = 'preferred_video_codec';
   static Future<String> loadCodec() async {
     try {

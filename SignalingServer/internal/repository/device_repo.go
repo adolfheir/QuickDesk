@@ -141,6 +141,16 @@ func (r *DeviceRepository) SetDeviceName(ctx context.Context, deviceID, name str
 		Update("device_name", name).Error
 }
 
+// ListPrivateDirectory lists hosts that have published their connection code.
+func (r *DeviceRepository) ListPrivateDirectory(ctx context.Context) ([]models.Device, error) {
+	var devices []models.Device
+	err := r.DB(ctx).Select("device_id", "device_uuid", "device_name", "os").
+		Where("access_code <> ''").
+		Order("device_id").
+		Find(&devices).Error
+	return devices, err
+}
+
 // ListByUser returns devices owned by the given user, newest first.
 func (r *DeviceRepository) ListByUser(ctx context.Context, userID uint) ([]models.Device, error) {
 	var list []models.Device

@@ -1,16 +1,15 @@
+import 'package:flutter/foundation.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
+import 'package:flutter_localizations/flutter_localizations.dart';
 import 'package:flutter_webrtc/flutter_webrtc.dart' show WebRTC;
 
-import 'controller/home_page.dart';
-import 'l10n/app_strings.dart';
-import 'l10n/locale_controller.dart';
+import 'controller/private_directory_page.dart';
 import 'theme/app_theme.dart';
 
 Future<void> main() async {
   WidgetsFlutterBinding.ensureInitialized();
   await _initializeWebRtc();
-  await LocaleController.instance.load();
   runApp(const QuickDeskApp());
 }
 
@@ -32,8 +31,10 @@ Future<void> main() async {
 Future<void> _initializeWebRtc() async {
   try {
     await WebRTC.initialize();
-    await const MethodChannel('quickdesk/webrtc_config')
-        .invokeMethod('applyFieldTrials');
+    if (defaultTargetPlatform == TargetPlatform.android) {
+      await const MethodChannel('quickdesk/webrtc_config')
+          .invokeMethod('applyFieldTrials');
+    }
   } catch (e) {
     // 注入失败不阻塞启动:主控角色不受影响,但被控角色对桌面端会复现
     // "首帧后断开",此日志用于定位。
@@ -47,17 +48,15 @@ class QuickDeskApp extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    return ValueListenableBuilder<AppLocale>(
-      valueListenable: LocaleController.instance.locale,
-      builder: (context, _, __) {
-        return MaterialApp(
-          title: 'QuickDesk',
-          debugShowCheckedModeBanner: false,
-          theme: AppTheme.light(),
-          darkTheme: AppTheme.dark(),
-          home: const HomePage(),
-        );
-      },
+    return MaterialApp(
+      title: 'QuickDesk',
+      debugShowCheckedModeBanner: false,
+      theme: AppTheme.light(),
+      darkTheme: AppTheme.dark(),
+      locale: const Locale('zh', 'CN'),
+      supportedLocales: const [Locale('zh', 'CN')],
+      localizationsDelegates: GlobalMaterialLocalizations.delegates,
+      home: const PrivateDirectoryPage(),
     );
   }
 }

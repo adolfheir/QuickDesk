@@ -88,6 +88,7 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
                 ws,
                 config.allowed_devices.unwrap_or_default(),
                 shared_state,
+                true,
             );
             let service = mcp_server.serve(stdio()).await?;
             service.waiting().await?;

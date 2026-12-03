@@ -1,6 +1,7 @@
 package middleware
 
 import (
+	"crypto/subtle"
 	"strings"
 
 	"quickdesk/signaling/internal/httpx"
@@ -76,6 +77,21 @@ func (a *APIKeyAuth) Required() gin.HandlerFunc {
 			"origin": c.GetHeader("Origin"), "path": c.Request.URL.Path, "request_id": c.GetString("request_id"),
 		})
 		httpx.Forbidden(c, httpx.CodeForbidden, "Invalid or missing API key / origin not allowed")
+	}
+}
+
+// RequiredHeader is a stricter gate for capabilities that give the caller
+// access to every device. Origin allowlists and URL parameters are insufficient.
+func (a *APIKeyAuth) RequiredHeader() gin.HandlerFunc {
+	return func(c *gin.Context) {
+		c.Header("Cache-Control", "no-store")
+		apiKey := a.settings.GetAPIKey()
+		if apiKey == "" || subtle.ConstantTimeCompare([]byte(apiKey), []byte(c.GetHeader("X-API-Key"))) != 1 {
+			c.Abort()
+			httpx.Forbidden(c, httpx.CodeForbidden, "Invalid or missing X-API-Key")
+			return
+		}
+		c.Next()
 	}
 }
 

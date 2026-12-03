@@ -5,6 +5,7 @@
 
 #include <QJsonDocument>
 #include <QMutexLocker>
+#include <QUuid>
 
 #include "../controller/MainController.h"
 #include "../manager/ClientManager.h"
@@ -41,7 +42,7 @@ QJsonObject SkillHandler::handleSkillExec(const QJsonObject& params)
     }
 
     QJsonObject payload;
-    payload["id"]   = nextRequestId();
+    payload["id"]   = QUuid::createUuid().toString(QUuid::WithoutBraces);
     payload["type"] = "toolCall";
     payload["tool"] = tool;
     payload["args"] = args.isUndefined() ? QJsonValue(QJsonObject{}) : args;
@@ -62,7 +63,7 @@ QJsonObject SkillHandler::handleSkillListTools(const QJsonObject& params)
     }
 
     QJsonObject payload;
-    payload["id"]   = nextRequestId();
+    payload["id"]   = QUuid::createUuid().toString(QUuid::WithoutBraces);
     payload["type"] = "listTools";
 
     return sendAndWait(deviceId, payload);
@@ -70,7 +71,7 @@ QJsonObject SkillHandler::handleSkillListTools(const QJsonObject& params)
 
 // ---- Callback from ClientManager (main thread) ----
 
-void SkillHandler::onSkillResponse(const QString& /*deviceId*/,
+void SkillHandler::onSkillResponse(const QString& deviceId,
                                    const QJsonObject& response)
 {
     QString id = response["id"].toString();
@@ -78,7 +79,7 @@ void SkillHandler::onSkillResponse(const QString& /*deviceId*/,
 
     QMutexLocker pendingLock(&m_pendingMutex);
     auto it = m_pending.find(id);
-    if (it == m_pending.end()) return;
+    if (it == m_pending.end() || it->deviceId != deviceId) return;
 
     PendingRequest& req = it.value();
     QMutexLocker resultLock(req.mutex);
@@ -110,7 +111,7 @@ QJsonObject SkillHandler::sendAndWait(const QString& deviceId,
 
     {
         QMutexLocker locker(&m_pendingMutex);
-        m_pending.insert(id, PendingRequest{&mutex, &cond, &result, &done});
+        m_pending.insert(id, PendingRequest{deviceId, &mutex, &cond, &result, &done});
     }
 
     // NativeMessaging is not thread-safe — send from the main thread.
@@ -136,11 +137,6 @@ QJsonObject SkillHandler::sendAndWait(const QString& deviceId,
         return {{"error", QString("skillExec timed out after %1 ms").arg(timeoutMs)}};
     }
     return result;
-}
-
-QString SkillHandler::nextRequestId()
-{
-    return QString("skill-%1").arg(m_nextId.fetchAndAddRelaxed(1));
 }
 
 } // namespace quickdesk

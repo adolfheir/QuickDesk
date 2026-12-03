@@ -95,6 +95,18 @@ for skill in sys-info file-ops shell-runner; do
     echo "[*] copied $skill/$skill + SKILL.md"
 done
 
+# Accessibility tree helper uses macOS ApplicationServices directly.
+swift_arch="$arch"
+if [ "$arch" = "x64" ]; then
+    swift_arch=x86_64
+fi
+ax_dest="$dest_dir/skills/ax-tree"
+mkdir -p "$ax_dest" || exit 1
+xcrun swiftc -target "$swift_arch-apple-macosx12.0" -O \
+    "$skills_src/ax-tree/main.swift" -o "$ax_dest/ax-tree" || exit 1
+cp "$skills_src/ax-tree/SKILL.md" "$ax_dest/" || exit 1
+echo "[*] built ax-tree/ax-tree + SKILL.md"
+
 echo
 echo
 echo "---------------------------------------------------------------"

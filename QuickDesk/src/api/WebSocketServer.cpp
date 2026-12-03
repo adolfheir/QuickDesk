@@ -180,6 +180,19 @@ void WebSocketApiServer::onTextMessageReceived(const QString& message) {
         }
     }
 
+    // These requests spend the application's private-server authority.
+    const bool usesPrivateDirectory = method == QLatin1String("listPrivateDevices")
+        || (method == QLatin1String("connectToHost") && params["accessCode"].toString().isEmpty());
+    if (usesPrivateDirectory && (!client->peerAddress().isLoopback() || !client->origin().isEmpty())) {
+        m_security->logAudit(cid, method, params, false, "local_private_api_only");
+        QJsonObject response{{"error", QJsonObject{
+            {"code", 403}, {"message", "Private device requests require a local MCP client."}
+        }}};
+        if (request.contains("id")) response["id"] = request["id"];
+        client->sendTextMessage(QString::fromUtf8(QJsonDocument(response).toJson(QJsonDocument::Compact)));
+        return;
+    }
+
     auto permission = m_clientInfo.value(client).permission;
 
     if (!m_security->checkRateLimit(cid)) {

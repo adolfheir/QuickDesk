@@ -76,6 +76,7 @@ public:
     // Privacy screen
     Q_INVOKABLE void togglePrivacyScreen(bool enabled);
     Q_INVOKABLE void setAutoLockOnSessionEnd(bool enabled);
+    void setAutoPrivacyScreenAllowed(bool allowed) { m_autoPrivacyScreenAllowed = allowed; }
 
     // State getters
     QString deviceId() const;
@@ -158,6 +159,7 @@ private:
     int m_signalingNextRetryIn = 0;
     QString m_signalingError;
     bool m_supportsAutoLockOnSessionEnd = false;
+    bool m_autoPrivacyScreenAllowed = true;
     bool m_autoLockOnSessionEnd = false;
     
     // ICE server configuration (full config object with iceServers + lifetimeDuration)

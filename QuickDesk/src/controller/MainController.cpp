@@ -1,6 +1,7 @@
 // Copyright 2026 QuickDesk Authors
 
 #include "MainController.h"
+#include <QRegularExpression>
 #include "../manager/ProcessManager.h"
 #include "../manager/NativeMessaging.h"
 #include "../manager/SkillHostManager.h"
@@ -72,6 +73,8 @@ MainController::MainController(QObject* parent)
     m_authManager->setHostManager(m_hostManager.get());
     m_cloudDeviceManager = std::make_unique<CloudDeviceManager>(
         m_serverManager.get(), m_authManager.get(), m_hostManager.get(), this);
+    m_privateDeviceManager = std::make_unique<PrivateDeviceManager>(
+        m_serverManager.get(), m_hostManager.get(), this);
 
     // Control-side session recorder. It reads the same decoded frames the
     // remote view renders and uploads the result through the authenticated API.
@@ -293,7 +296,14 @@ MainController::MainController(QObject* parent)
             &core::LocalConfigCenter::signalAccessCodeRefreshIntervalChanged,
             this, [this](int interval) {
         LOG_INFO("Access code refresh interval changed to: {} minutes", interval);
-        m_accessCodeRefreshIntervalMinutes = interval;
+        m_accessCodeRefreshIntervalMinutes = m_privateDeviceManager->configured() ? -1 : interval;
+        updateAccessCodeRefreshTimer();
+    });
+    connect(m_privateDeviceManager.get(), &PrivateDeviceManager::configurationChanged, this, [this] {
+        const bool privateMode = m_privateDeviceManager->configured();
+        m_hostManager->setAutoPrivacyScreenAllowed(!privateMode);
+        m_accessCodeRefreshIntervalMinutes = privateMode ? -1
+            : core::LocalConfigCenter::instance().accessCodeRefreshInterval();
         updateAccessCodeRefreshTimer();
     });
 }
@@ -306,6 +316,8 @@ MainController::~MainController()
 void MainController::initialize()
 {
     LOG_INFO("MainController::initialize()");
+    m_privateDeviceManager->start();
+    m_hostManager->setAutoPrivacyScreenAllowed(!m_privateDeviceManager->configured());
     
     // Initialize RemoteDeviceManager
     if (!m_remoteDeviceManager->init()) {
@@ -324,12 +336,6 @@ void MainController::initialize()
     m_processManager->setLogDir(logDir);
     QString configDir = infra::ApplicationContext::instance().localDataPath();
     m_processManager->setConfigDir(configDir);
-
-    // Start preset manager (polls server for preset config)
-    m_presetManager->start();
-
-    // Restore user auth session
-    m_authManager->restoreSession();
 
     // Start Host process (status will be managed by ProcessManager)
     if (!m_processManager->startHostProcess()) {
@@ -360,6 +366,7 @@ void MainController::initialize()
 
 void MainController::shutdown()
 {
+    m_privateDeviceManager->stop();
     if (m_isShutdown)
         return;
     m_isShutdown = true;
@@ -413,6 +420,48 @@ QString MainController::connectToRemoteHost(const QString& deviceId,
     // Return the device_id as the tentative connection_id (same as before
     // — it was just an echo of ClientManager's generated id, and
     // ClientManager reuses deviceId when it re-keys the connection).
+    return deviceId;
+}
+
+QString MainController::connectToPrivateHost(const QString& requestedId, bool showWindow)
+{
+    QString deviceId = requestedId.trimmed();
+    if (deviceId.startsWith(QLatin1Char('#'))) deviceId.remove(0, 1);
+    static const QRegularExpression validId(QStringLiteral("^[0-9]{9}$"));
+    if (!m_privateDeviceManager->configured() || !validId.match(deviceId).hasMatch()
+        || deviceId == this->deviceId()) return {};
+    const auto server = getDefaultServerUrl();
+    const auto state = m_clientManager->getConnectionRtcState(deviceId);
+    if (state != RtcStatus::Failed && state != RtcStatus::Disconnected) {
+        if (m_clientManager->connectionServerUrl(deviceId) != server) return {};
+        if (showWindow) showRemoteWindowForDevice(deviceId);
+        return deviceId;
+    }
+    if (m_pendingRemoteAttempts.contains(deviceId)) return deviceId;
+
+    const auto attempt = ++m_remoteAttemptSerial;
+    m_pendingRemoteAttempts.insert(deviceId, attempt);
+    m_connectionTracks[deviceId] = { QDateTime::currentMSecsSinceEpoch() };
+    m_privateDeviceManager->requestConnection(deviceId,
+        [this, deviceId, server, attempt, showWindow](int status, const QJsonObject& result) {
+            if (m_pendingRemoteAttempts.value(deviceId) != attempt) return;
+            m_pendingRemoteAttempts.remove(deviceId);
+            const auto token = result.value("signal_token").toString();
+            const auto code = result.value("access_code").toString();
+            if (status != 200 || token.isEmpty() || code.isEmpty()
+                || server != getDefaultServerUrl()) {
+                m_connectionTracks.remove(deviceId);
+                emit m_clientManager->errorOccurred(deviceId, QStringLiteral("PRIVATE_CONNECT_FAILED"),
+                    tr("无法连接设备 #%1（HTTP %2）。").arg(deviceId).arg(status));
+                return;
+            }
+            const auto connected = m_clientManager->connectToHost(
+                deviceId, code, token, server, m_privateDeviceManager->deviceOs(deviceId));
+            if (connected.isEmpty())
+                m_connectionTracks.remove(deviceId);
+            else if (showWindow)
+                showRemoteWindowForDevice(connected);
+        });
     return deviceId;
 }
 
@@ -746,7 +795,8 @@ void MainController::onHostProcessStarted()
             emit hostServerStatusChanged();
             
             QString savedAccessCode;
-            int interval = core::LocalConfigCenter::instance().accessCodeRefreshInterval();
+            int interval = m_privateDeviceManager->configured() ? -1
+                : core::LocalConfigCenter::instance().accessCodeRefreshInterval();
             if (interval == -1) {
                 // "Never refresh" mode: always use saved access code
                 savedAccessCode = core::LocalConfigCenter::instance().savedAccessCode();
@@ -768,6 +818,7 @@ void MainController::onHostProcessStarted()
                 }
             }
 
+            if (!m_privateDeviceManager->configured()) return;
             QString serverUrl = getDefaultServerUrl();
             LOG_INFO("Auto-connecting to signaling server: {}", serverUrl.toStdString());
             m_hostManager->connectToServer(serverUrl, savedAccessCode);
@@ -935,7 +986,8 @@ void MainController::onHostReady(const QString& deviceId, const QString& accessC
     }
 
     // Load access code refresh interval from config
-    m_accessCodeRefreshIntervalMinutes = core::LocalConfigCenter::instance().accessCodeRefreshInterval();
+    m_accessCodeRefreshIntervalMinutes = m_privateDeviceManager->configured() ? -1
+        : core::LocalConfigCenter::instance().accessCodeRefreshInterval();
     LOG_INFO("Access code refresh interval: {} minutes", m_accessCodeRefreshIntervalMinutes);
     
     if (m_accessCodeRefreshIntervalMinutes == -1) {

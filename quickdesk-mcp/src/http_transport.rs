@@ -29,6 +29,7 @@ pub async fn start_http(
                     ws.clone(),
                     allowed_devices.clone(),
                     shared_state.clone(),
+                    false,
                 ))
             },
             session_manager,

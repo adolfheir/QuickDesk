@@ -1,10 +1,14 @@
 package config
 
 import (
+	"encoding/json"
 	"flag"
 	"fmt"
 	"log"
+	"net"
+	"net/url"
 	"path/filepath"
+	"strconv"
 	"strings"
 
 	"github.com/spf13/viper"
@@ -16,12 +20,19 @@ func init() {
 	flag.StringVar(&envFile, "env", "", "Path to env config file (default: .env in current directory)")
 }
 
+// TurnRelay is an additional coturn group with its own REST authentication secret.
+type TurnRelay struct {
+	URLs       []string `json:"urls"`
+	AuthSecret string   `json:"auth_secret"`
+}
+
 type IceConfig struct {
-	TurnURLs      []string
-	AuthSecret    string // shared secret with coturn (use-auth-secret mode)
-	CredentialTTL int    // TURN credential TTL in seconds
-	StunURLs      []string
-	MaxRateKbps   int // max bitrate (kbps) for TURN relayed connections; 0 means no cap
+	AdditionalTurnRelays []TurnRelay
+	TurnURLs             []string
+	AuthSecret           string // shared secret with coturn (use-auth-secret mode)
+	CredentialTTL        int    // TURN credential TTL in seconds
+	StunURLs             []string
+	MaxRateKbps          int // max bitrate (kbps) for TURN relayed connections; 0 means no cap
 }
 
 type AdminConfig struct {
@@ -30,8 +41,10 @@ type AdminConfig struct {
 }
 
 type SecurityConfig struct {
-	APIKey         string   // API Key for client authentication; empty means disabled
-	AllowedOrigins []string // Allowed Origin domains for WebClient; empty means disabled
+	PrivateSSHRelay  bool     // separately opt in to OpenSSH byte streams
+	PrivateDeviceHub bool     // API-key holders share the complete device directory
+	APIKey           string   // API Key for client authentication; empty means disabled
+	AllowedOrigins   []string // Allowed Origin domains for WebClient; empty means disabled
 }
 
 // RecordingConfig controls where uploaded session-recording artifacts land and
@@ -126,6 +139,7 @@ func Load() *Config {
 
 	viper.SetDefault("TURN_URLS", "")
 	viper.SetDefault("TURN_AUTH_SECRET", "")
+	viper.SetDefault("TURN_ADDITIONAL_RELAYS_JSON", "")
 	viper.SetDefault("TURN_CREDENTIAL_TTL", 86400)
 	viper.SetDefault("STUN_URLS", "")
 	viper.SetDefault("TURN_MAX_RATE_KBPS", 0)
@@ -134,6 +148,8 @@ func Load() *Config {
 	viper.SetDefault("ADMIN_PASSWORD", "admin")
 
 	viper.SetDefault("API_KEY", "")
+	viper.SetDefault("PRIVATE_DEVICE_HUB", false)
+	viper.SetDefault("PRIVATE_SSH_RELAY", false)
 	viper.SetDefault("ALLOWED_ORIGINS", "")
 
 	viper.SetDefault("RECORDING_DIR", "data/recordings")
@@ -201,8 +217,10 @@ func Load() *Config {
 		allowedOrigins = splitAndTrim(origins)
 	}
 	cfg.Security = SecurityConfig{
-		APIKey:         viper.GetString("API_KEY"),
-		AllowedOrigins: allowedOrigins,
+		PrivateDeviceHub: viper.GetBool("PRIVATE_DEVICE_HUB"),
+		PrivateSSHRelay:  viper.GetBool("PRIVATE_SSH_RELAY"),
+		APIKey:           viper.GetString("API_KEY"),
+		AllowedOrigins:   allowedOrigins,
 	}
 	// Playback tickets reuse the API key when no dedicated secret is set, so a
 	// self-hosted deployment that already gates its API gets working playback
@@ -262,8 +280,19 @@ func (c *DatabaseConfig) DSN() string {
 		c.Host, c.Port, c.User, c.Password, c.DBName)
 }
 
+func (c *ServerConfig) Addr() string {
+	return joinHostPort(c.Host, c.Port)
+}
+
 func (c *RedisConfig) Addr() string {
-	return fmt.Sprintf("%s:%d", c.Host, c.Port)
+	return joinHostPort(c.Host, c.Port)
+}
+
+func joinHostPort(host string, port int) string {
+	if strings.HasPrefix(host, "[") && strings.HasSuffix(host, "]") {
+		host = host[1 : len(host)-1]
+	}
+	return net.JoinHostPort(host, strconv.Itoa(port))
 }
 
 func parseIceConfig() IceConfig {
@@ -275,10 +304,55 @@ func parseIceConfig() IceConfig {
 	if urls := viper.GetString("TURN_URLS"); urls != "" {
 		ice.TurnURLs = splitAndTrim(urls)
 	}
+	if raw := viper.GetString("TURN_ADDITIONAL_RELAYS_JSON"); raw != "" {
+		relays, err := parseAdditionalTurnRelays(raw)
+		if err != nil {
+			// The input contains credentials. Report only the source and invalid field.
+			log.Fatalf("TURN_ADDITIONAL_RELAYS_JSON: %s", err)
+		}
+		ice.AdditionalTurnRelays = relays
+	}
 	if urls := viper.GetString("STUN_URLS"); urls != "" {
 		ice.StunURLs = splitAndTrim(urls)
 	}
 	return ice
+}
+
+func parseAdditionalTurnRelays(raw string) ([]TurnRelay, error) {
+	var relays []TurnRelay
+	if err := json.Unmarshal([]byte(raw), &relays); err != nil {
+		return nil, fmt.Errorf("expected a JSON array of TURN relay groups")
+	}
+	for i, relay := range relays {
+		if len(relay.URLs) == 0 || strings.TrimSpace(relay.AuthSecret) == "" {
+			return nil, fmt.Errorf("relay %d needs urls and auth_secret", i+1)
+		}
+		for _, relayURL := range relay.URLs {
+			if !validTurnURL(relayURL) {
+				return nil, fmt.Errorf("relay %d has an invalid TURN URL", i+1)
+			}
+		}
+	}
+	return relays, nil
+}
+
+func validTurnURL(raw string) bool {
+	uri, err := url.Parse(raw)
+	if err != nil || (uri.Scheme != "turn" && uri.Scheme != "turns") ||
+		uri.Opaque == "" || strings.ContainsAny(raw, " #\t\r\n") {
+		return false
+	}
+	// ICE URIs encode the host in the opaque part of the URI.
+	// Parse it as an authority so bracketed IPv6 literals retain their
+	// address and optional port.
+	authority, err := url.Parse("//" + uri.Opaque)
+	if err != nil || authority.Hostname() == "" || authority.User != nil || authority.Path != "" {
+		return false
+	}
+	if strings.HasPrefix(authority.Host, "[") {
+		return strings.Contains(authority.Hostname(), ":") && net.ParseIP(authority.Hostname()) != nil
+	}
+	return !strings.Contains(authority.Hostname(), ":")
 }
 
 func splitAndTrim(s string) []string {

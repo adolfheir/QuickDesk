@@ -284,6 +284,14 @@ func (h *HostHandler) GetICEConfig(c *gin.Context) {
 			Credential: cred,
 		})
 	}
+	if h.appConfig != nil {
+		for _, relay := range h.appConfig.Ice.AdditionalTurnRelays {
+			user, cred := buildTurnCredential(relay.AuthSecret, s.TurnCredentialTTL)
+			servers = append(servers, iceServerJSON{
+				URLs: relay.URLs, Username: user, Credential: cred,
+			})
+		}
+	}
 	// Freshness hint. Mirror coturn's TTL (default 86400 when unset) so
 	// IceConfig::is_expired() doesn't flip true until the TURN creds
 	// actually rotate out.

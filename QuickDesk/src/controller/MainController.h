@@ -24,6 +24,7 @@
 #include "../manager/SkillHostManager.h"
 #include "../manager/AuthManager.h"
 #include "../manager/CloudDeviceManager.h"
+#include "../manager/PrivateDeviceManager.h"
 #include "../common/ProcessStatus.h"
 
 namespace quickdesk {
@@ -47,6 +48,7 @@ class MainController : public QObject {
     Q_PROPERTY(PresetManager* presetManager READ presetManager CONSTANT)
     Q_PROPERTY(AuthManager* authManager READ authManager CONSTANT)
     Q_PROPERTY(CloudDeviceManager* cloudDeviceManager READ cloudDeviceManager CONSTANT)
+    Q_PROPERTY(PrivateDeviceManager* privateDeviceManager READ privateDeviceManager CONSTANT)
     
     // Host status
     Q_PROPERTY(ProcessStatus::Status hostProcessStatus READ hostProcessStatus NOTIFY hostProcessStatusChanged)
@@ -146,6 +148,8 @@ public:
     PresetManager* presetManager() const;
     AuthManager* authManager() const;
     CloudDeviceManager* cloudDeviceManager() const;
+    PrivateDeviceManager* privateDeviceManager() const { return m_privateDeviceManager.get(); }
+    Q_INVOKABLE QString connectToPrivateHost(const QString& deviceId, bool showWindow = true);
 
     // Host convenience properties
     QString deviceId() const;
@@ -271,6 +275,7 @@ private:
     std::unique_ptr<PresetManager> m_presetManager;
     std::unique_ptr<AuthManager> m_authManager;
     std::unique_ptr<CloudDeviceManager> m_cloudDeviceManager;
+    std::unique_ptr<PrivateDeviceManager> m_privateDeviceManager;
     std::unique_ptr<DeviceRecorder> m_deviceRecorder;
     std::unique_ptr<WebSocketApiServer> m_wsApiServer;
     std::unique_ptr<SkillHostManager> m_skillHostManager;

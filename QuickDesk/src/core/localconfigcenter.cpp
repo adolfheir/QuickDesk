@@ -107,6 +107,7 @@ LCC_FUNCTION_IMP_BOOL(remoteDesktopMiniMapVisible, RemoteDesktopMiniMapVisible);
 
 LCC_FUNCTION_IMP_INT(accessCodeRefreshInterval, AccessCodeRefreshInterval);
 LCC_FUNCTION_IMP_INT(darkTheme, DarkTheme);
+LCC_FUNCTION_IMP_INT(privateSshLoopbackPort, PrivateSshLoopbackPort);
 
 LCC_FUNCTION_IMP_STRING(language, Language);
 LCC_FUNCTION_IMP_STRING(savedAccessCode, SavedAccessCode);

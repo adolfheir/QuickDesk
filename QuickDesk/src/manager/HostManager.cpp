@@ -460,7 +460,7 @@ void HostManager::handleClientConnected(const QJsonObject& message)
     emit clientConnected(clientId, message);
 
     // Auto-enable privacy screen if configured
-    if (core::LocalConfigCenter::instance().autoPrivacyScreenOnConnect()) {
+    if (m_autoPrivacyScreenAllowed && core::LocalConfigCenter::instance().autoPrivacyScreenOnConnect()) {
         LOG_INFO("Auto-enabling privacy screen on client connect");
         togglePrivacyScreen(true);
     }

@@ -42,6 +42,7 @@ class RemotePage extends StatefulWidget {
   final String signalToken;
   final List<IceServerEntry> iceServers;
   final ConnectionLogAttempt? connectionLog;
+  final bool recordHistory;
 
   const RemotePage({
     super.key,
@@ -51,6 +52,7 @@ class RemotePage extends StatefulWidget {
     required this.signalToken,
     required this.iceServers,
     this.connectionLog,
+    this.recordHistory = true,
   });
 
   @override
@@ -293,7 +295,7 @@ class _RemotePageState extends State<RemotePage> with WidgetsBindingObserver {
 
   void _onConnected() {
     // 记录连接历史（一次）
-    if (!_historyRecorded) {
+    if (widget.recordHistory && !_historyRecorded) {
       _historyRecorded = true;
       _history.recordConnection(widget.deviceId);
     }

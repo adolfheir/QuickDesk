@@ -68,13 +68,15 @@ int main(int argc, char *argv[])
 
     core::LocalConfigCenter::instance().init();
     core::UserDataCenter::instance().init();
-    LanguageManage::instance().init();
+    LanguageManage::instance().setCurrentLanguage(QStringLiteral("zh_CN"));
 
     // Register C++ types for QML
     qmlRegisterType<ConfigViewModel>("QuickDesk", 1, 0, "ConfigViewModel");
     qmlRegisterType<quickdesk::MainController>("QuickDesk", 1, 0, "MainController");
     qmlRegisterUncreatableType<quickdesk::ServerManager>("QuickDesk", 1, 0, "ServerManager",
         "ServerManager is accessed through MainController");
+    qmlRegisterUncreatableType<quickdesk::PrivateDeviceManager>("QuickDesk", 1, 0, "PrivateDeviceManager",
+        "PrivateDeviceManager is accessed through MainController");
     qmlRegisterUncreatableType<quickdesk::HostManager>("QuickDesk", 1, 0, "HostManager",
         "HostManager is accessed through MainController");
     qmlRegisterUncreatableType<quickdesk::ClientManager>("QuickDesk", 1, 0, "ClientManager",

@@ -256,14 +256,17 @@ class ClientSession {
   Future<void> _applyCodecPreferences({
     RTCRtpTransceiver? videoTransceiver,
   }) async {
-    if (preferredVideoCodec.isEmpty) return;
     try {
       final capabilities = await getRtpReceiverCapabilities('video');
       final codecs = capabilities.codecs;
       if (codecs == null || codecs.isEmpty) return;
+      final preferred =
+          preferredVideoCodec.isEmpty ? 'H265' : preferredVideoCodec;
+      final mime = 'video/${preferred.toLowerCase()}';
+      if (!codecs.any((codec) => codec.mimeType.toLowerCase() == mime)) return;
       final ordered = preferCodec(
         codecs,
-        preferredVideoCodec,
+        preferred,
         (c) => c.mimeType,
       );
       final transceivers = videoTransceiver == null

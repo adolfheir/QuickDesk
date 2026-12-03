@@ -73,18 +73,27 @@ abstract class SignalingHttpBase {
     String path, {
     Object? body,
     String? bearer,
+    bool followRedirects = true,
     Duration timeout = const Duration(seconds: 10),
   }) async {
     final uri = Uri.parse('$httpBase$path');
     final reqHeaders = headers(bearer: bearer);
     final encoded = body == null ? null : jsonEncode(body);
 
-    final Future<http.Response> request = switch (method) {
-      'GET' => http.get(uri, headers: reqHeaders),
-      'PUT' => http.put(uri, headers: reqHeaders, body: encoded),
-      _ => http.post(uri, headers: reqHeaders, body: encoded),
-    };
-    final resp = await request.timeout(timeout);
+    final client = http.Client();
+    late final http.Response resp;
+    try {
+      final request = http.Request(method, uri)
+        ..followRedirects = followRedirects
+        ..headers.addAll(reqHeaders);
+      if (encoded != null) request.body = encoded;
+      resp = await client
+          .send(request)
+          .then(http.Response.fromStream)
+          .timeout(timeout);
+    } finally {
+      client.close();
+    }
 
     final json = _decodeBody(resp);
     if (resp.statusCode != 200) {
@@ -98,12 +107,16 @@ abstract class SignalingHttpBase {
   }
 
   /// 获取 ICE 配置（STUN/TURN），失败返回空列表（P2P 仍可尝试主机候选）
-  Future<List<IceServerEntry>> fetchIceServers({String? bearer}) async {
+  Future<List<IceServerEntry>> fetchIceServers({
+    String? bearer,
+    bool followRedirects = true,
+  }) async {
     try {
       final json = await requestJson(
         'GET',
         '/v1/ice-config',
         bearer: bearer,
+        followRedirects: followRedirects,
         timeout: const Duration(seconds: 3),
       );
       final list =

@@ -7,7 +7,6 @@ package main
 
 import (
 	"context"
-	"fmt"
 	"log"
 	"net"
 	"net/http"
@@ -337,6 +336,22 @@ func main() {
 
 	}
 
+	if cfg.Security.PrivateDeviceHub {
+		directory := handler.NewPrivateDeviceHandler(deviceRepo, presenceService, tokenService, redisClient)
+		private := router.Group("/v1/private/devices", apiKeyAuth.RequiredHeader())
+		private.GET("", directory.List)
+		private.POST("/:device_id/connect", directory.Connect)
+		private.GET("/:device_id/thumbnail", directory.GetThumbnail)
+		private.PUT("/:device_id/thumbnail", deviceAuth.RequiredHeader(), directory.PutThumbnail)
+		if cfg.Security.PrivateSSHRelay {
+			relay := handler.NewSSHRelayHandler()
+			ssh := router.Group("/v1/private/ssh", apiKeyAuth.RequiredHeader())
+			ssh.GET("/devices/:device_id", relay.Connect)
+			ssh.GET("/hosts/:device_id", deviceAuth.RequiredHeader(), relay.RegisterHost)
+			ssh.GET("/hosts/:device_id/sessions/:session_id", deviceAuth.RequiredHeader(), relay.Attach)
+		}
+	}
+
 	// -------------------------------------------------------------------
 	// Admin surface — registered outside the v1 API-key-protected group.
 	// Admin endpoints authenticate via admin JWT tokens (adminAuth), not
@@ -494,7 +509,7 @@ func main() {
 	// -------------------------------------------------------------------
 	// Go!
 	// -------------------------------------------------------------------
-	addr := fmt.Sprintf("%s:%d", cfg.Server.Host, cfg.Server.Port)
+	addr := cfg.Server.Addr()
 	log.Printf("Server starting on %s (version=%s, instance=%s)", addr, Version, instanceID)
 	log.Printf("API: http://%s/v1 (admin UI at /admin/)", addr)
 	log.Printf("Realtime WebSockets: ws://%s/v1/realtime/{events,signal}", addr)

@@ -19,6 +19,7 @@ SecurityManager::SecurityManager(QObject* parent)
         "getStatus",
         "getSignalingStatus",
         "listConnections",
+        "listPrivateDevices",
         "getConnectionInfo",
         "screenshot",
         "getScreenSize",

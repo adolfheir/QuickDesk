@@ -54,10 +54,10 @@ struct DeviceIdParam {
 
 #[derive(Deserialize, JsonSchema)]
 struct ConnectDeviceParam {
-    /// 9-digit device ID of the remote host
+    /// 9-digit shared device number. A leading '#' is optional.
     device_id: String,
-    /// Access code of the remote host
-    access_code: String,
+    /// Access code for a legacy server. Omit it for the configured private server.
+    access_code: Option<String>,
     /// Signaling server URL (optional, uses default if empty)
     server_url: Option<String>,
     /// Whether to show the remote desktop viewer window in QuickDesk UI. Defaults to true so the user can observe AI operations. Set to false for background/batch automation.
@@ -379,6 +379,18 @@ struct AssertScreenStateParam {
 }
 
 #[derive(Deserialize, JsonSchema)]
+struct AccessibilityTreeParam {
+    /// Remote device ID from list_connections.
+    device_id: String,
+    /// Exact application name or bundle ID. Defaults to the frontmost application.
+    app: Option<String>,
+    /// Maximum depth below the window, from 1 to 10. Default 6.
+    max_depth: Option<u32>,
+    /// Maximum number of nodes, from 1 to 200. Default 100.
+    max_nodes: Option<u32>,
+}
+
+#[derive(Deserialize, JsonSchema)]
 #[allow(dead_code)]
 struct SkillExecParam {
     /// Remote session on the host (`deviceId`)
@@ -550,18 +562,25 @@ pub struct QuickDeskMcpServer {
     prompt_router: PromptRouter<Self>,
     ws: WsClient,
     allowed_devices: Vec<String>,
+    private_directory_enabled: bool,
     event_bus: EventBus,
     state: Arc<SharedState>,
 }
 
 impl QuickDeskMcpServer {
-    pub fn new(ws: WsClient, allowed_devices: Vec<String>, state: Arc<SharedState>) -> Self {
+    pub fn new(
+        ws: WsClient,
+        allowed_devices: Vec<String>,
+        state: Arc<SharedState>,
+        private_directory_enabled: bool,
+    ) -> Self {
         let event_bus = ws.event_bus().clone();
         Self {
             tool_router: Self::tool_router(),
             prompt_router: Self::prompt_router(),
             ws,
             allowed_devices,
+            private_directory_enabled,
             event_bus,
             state,
         }
@@ -650,14 +669,39 @@ impl QuickDeskMcpServer {
         }
     }
 
-    #[tool(description = "Connect to a remote host by 9-digit device id and access code. Response includes the session deviceId to use on other tools. Opens a viewer window by default (set show_window=false for silent automation). For this machine, use get_host_info first, then pass its deviceId and accessCode here.")]
+    #[tool(description = "List devices registered with the configured private signaling server, including their shared numbers and online state. The set is periodically refreshed.")]
+    async fn list_private_devices(&self) -> String {
+        if !self.private_directory_enabled {
+            return "Error: use this tool from the local stdio MCP server".to_owned();
+        }
+        match self.ws.request("listPrivateDevices", json!({})).await {
+            Ok(mut result) => {
+                if let Some(devices) = result["devices"].as_array_mut() {
+                    devices.retain(|device| device["device_id"].as_str()
+                        .is_some_and(|id| self.check_device_allowed(id).is_ok()));
+                }
+                serde_json::to_string_pretty(&result).unwrap_or_default()
+            }
+            Err(e) => format!("Error: {e}"),
+        }
+    }
+
+    #[tool(description = "Connect to a remote host by its shared 9-digit device number. On the configured private server, omit the access code. On a legacy server, provide the access code. Use the returned deviceId with other tools. Set show_window=false for a background connection.")]
     async fn connect_device(&self, params: Parameters<ConnectDeviceParam>) -> String {
         let p = params.0;
-        if let Err(e) = self.check_device_allowed(&p.device_id) {
+        if p.access_code.as_deref().unwrap_or_default().is_empty()
+            && !self.private_directory_enabled
+        {
+            return "Error: use the local stdio MCP server for private one-click connections"
+                .to_owned();
+        }
+        let number = p.device_id.trim();
+        let device_id = number.strip_prefix('#').unwrap_or(number);
+        if let Err(e) = self.check_device_allowed(device_id) {
             return format!("Error: {e}");
         }
         let mut req = json!({
-            "deviceId": p.device_id,
+            "deviceId": device_id,
             "accessCode": p.access_code,
         });
         if let Some(url) = p.server_url {
@@ -668,7 +712,7 @@ impl QuickDeskMcpServer {
         }
         match self.ws.request("connectToHost", req).await {
             Ok(v) => {
-                self.state.memory.upsert_profile(&p.device_id, &v);
+                self.state.memory.upsert_profile(device_id, &v);
                 serde_json::to_string_pretty(&v).unwrap_or_default()
             }
             Err(e) => format!("Error: {e}"),
@@ -695,7 +739,7 @@ impl QuickDeskMcpServer {
         }
     }
 
-    #[tool(description = "Screenshot the remote desktop. Returns base64 image data plus width/height. Requires device_id from list_connections. Use max_width to shrink the image. Prefer get_screen_text or get_ui_state for text-only work (fewer tokens).")]
+    #[tool(description = "Screenshot the remote desktop. Returns base64 image data plus width/height. Requires device_id from list_connections. Use max_width to shrink the image. Use get_accessibility_tree on a remote Mac to read native controls, or get_screen_text and get_ui_state for OCR.")]
     async fn screenshot(&self, params: Parameters<ScreenshotParam>) -> String {
         let p = params.0;
         let mut req = json!({
@@ -1470,11 +1514,41 @@ If no attempt succeeds, returns a summary of all failures.")]
         Ok(())
     }
 
+    #[tool(description = "Read the native Accessibility tree of a remote Mac's focused window. Returns roles, labels and parent relationships as JSON. Requires QuickDesk Skill Host and macOS Accessibility permission on that Mac. Use screenshot for visual context and custom-drawn content.")]
+    async fn get_accessibility_tree(&self, params: Parameters<AccessibilityTreeParam>) -> String {
+        let p = params.0;
+        let mut args = json!({});
+        if let Some(app) = p.app {
+            args["app"] = json!(app);
+        }
+        if let Some(depth) = p.max_depth {
+            args["max_depth"] = json!(depth);
+        }
+        if let Some(nodes) = p.max_nodes {
+            args["max_nodes"] = json!(nodes);
+        }
+
+        let response = self
+            .skill_exec(Parameters(SkillExecParam {
+                device_id: p.device_id,
+                tool: "get_accessibility_tree".into(),
+                args: Some(args),
+            }))
+            .await;
+        serde_json::from_str::<serde_json::Value>(&response)
+            .ok()
+            .and_then(|reply| reply.get("result")?.as_str().map(str::to_owned))
+            .unwrap_or(response)
+    }
+
     #[tool(description = "Execute a tool on the remote skill host (e.g. run_shell, list_processes). \
 The skill host runs on the host machine and can call any skill tool. \
 Use skill_list_tools first to discover available tools and their parameters.")]
     async fn skill_exec(&self, params: Parameters<SkillExecParam>) -> String {
         let p = params.0;
+        if let Err(e) = self.check_device_allowed(&p.device_id) {
+            return json!({"error": e}).to_string();
+        }
         let args = p.args.unwrap_or(json!({}));
         if let Err(e) = self.check_trust_and_confirm(&p.device_id, &p.tool, &args).await {
             return json!({"error": e}).to_string();
@@ -1488,6 +1562,13 @@ Use skill_list_tools first to discover available tools and their parameters.")]
             "args": args,
         });
         let (success, result_str, error_msg) = match self.ws.request("skillExec", req).await {
+            Ok(v) if v.get("type").and_then(|kind| kind.as_str()) == Some("toolError") => {
+                let error = v.get("error")
+                    .and_then(|value| value.as_str())
+                    .unwrap_or("remote skill failed")
+                    .to_owned();
+                (false, json!({"error": error}).to_string(), error)
+            }
             Ok(v) => {
                 let s = serde_json::to_string_pretty(&v).unwrap_or_default();
                 (true, s, String::new())
@@ -1502,6 +1583,11 @@ Use skill_list_tools first to discover available tools and their parameters.")]
             if success { "success" } else { &error_msg }, "",
         );
 
+        // UI snapshots can contain private labels and text. Keep the operation
+        // audit above, but never store the snapshot in history or recordings.
+        if p.tool == "get_accessibility_tree" {
+            return result_str;
+        }
         let session_id = format!("session-{}", &p.device_id);
         self.state.memory.log_operation(
             &session_id, &p.device_id, &p.tool, &args,
@@ -1856,7 +1942,7 @@ impl QuickDeskMcpServer {
             | Category | Tools |\n\
             |----------|-------|\n\
             | Connection | connect_device, disconnect_device, list_connections |\n\
-            | Vision | screenshot, get_screen_size |\n\
+            | Vision | screenshot, get_accessibility_tree, get_screen_size |\n\
             | Mouse | mouse_click, mouse_double_click, mouse_move, mouse_scroll, mouse_drag |\n\
             | Keyboard | keyboard_type, keyboard_hotkey, key_press, key_release |\n\
             | Clipboard | get_clipboard, set_clipboard |\n\
