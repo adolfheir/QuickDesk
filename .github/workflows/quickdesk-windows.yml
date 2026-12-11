@@ -109,6 +109,26 @@ jobs:
         shell: cmd
         run: call scripts\publish_qd_win.bat Release
 
+      - name: Set up Go for QuickDesk SSH
+        uses: actions/setup-go@v5
+        with:
+          go-version-file: SignalingServer/go.mod
+          cache-dependency-path: SignalingServer/go.sum
+
+      - name: Build QuickDesk SSH helper
+        shell: pwsh
+        working-directory: SignalingServer
+        env:
+          CGO_ENABLED: '0'
+        run: go build -trimpath -o ../publish/Release/quickdesk-ssh.exe ./cmd/quickdesk-ssh
+
+      - name: Upload QuickDesk SSH helper
+        uses: actions/upload-artifact@v4
+        with:
+          name: QuickDesk-ssh-win-x64
+          path: publish/Release/quickdesk-ssh.exe
+          if-no-files-found: error
+
       - name: Install Inno Setup
         shell: pwsh
         run: choco install innosetup -y --no-progress
