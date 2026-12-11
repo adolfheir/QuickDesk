@@ -2915,4 +2915,75 @@ Access Code: %2</translation>
         <translation>Clipboard sync failed. Please try again.</translation>
     </message>
 </context>
+<context>
+    <name>PrivateDevicesPage</name>
+    <message>
+        <source>请用控制端电脑上的本地 stdio QuickDesk MCP 连接指定设备。控制端 QuickDesk 应已配置相同的信令服务器。调用 connect_device，参数为 %1。</source>
+        <translation>Use the local stdio QuickDesk MCP on the controlling computer to connect to the specified device. QuickDesk on the controlling computer must already use the same signaling server. Call connect_device with %1.</translation>
+    </message>
+    <message>
+        <source>用返回的 deviceId 作为后续工具的 device_id。先用 get_connection_info 查看 rtcState，如果尚未连接，用 wait_for_connection_state 等待 state 为 connected。连接失败时报告原因。</source>
+        <translation>Use the returned deviceId as device_id in subsequent calls. Check rtcState with get_connection_info. If the session is still connecting, use wait_for_connection_state with state set to connected. Report the reason if the connection fails.</translation>
+    </message>
+    <message>
+        <source>连接提示词已复制</source>
+        <translation>Connection prompt copied</translation>
+    </message>
+    <message>
+        <source>复制提示词</source>
+        <translation>Copy a prompt</translation>
+    </message>
+    <message>
+        <source>连接</source>
+        <translation>Connect</translation>
+    </message>
+    <message>
+        <source>连接成功后告诉我。</source>
+        <translation>Tell me once the connection is established.</translation>
+    </message>
+    <message>
+        <source>截图</source>
+        <translation>Screenshot</translation>
+    </message>
+    <message>
+        <source>连接成功后调用 screenshot，向我展示当前远程桌面的截图。</source>
+        <translation>After connecting, call screenshot and show me the current remote desktop.</translation>
+    </message>
+    <message>
+        <source>系统信息</source>
+        <translation>System info</translation>
+    </message>
+    <message>
+        <source>连接成功后调用 skill_list_tools。如果有 get_system_info，用 skill_exec 调用（tool 为 get_system_info，args 为 {}）并总结系统信息。工具不可用时告诉我。</source>
+        <translation>After connecting, call skill_list_tools. If get_system_info is listed, run it with skill_exec using get_system_info as tool and {} as args, then summarize the system information. Tell me if the tool is unavailable.</translation>
+    </message>
+    <message>
+        <source>复制设备 ID %1</source>
+        <translation>Copy device ID %1</translation>
+    </message>
+    <message>
+        <source>设备 ID 已复制</source>
+        <translation>Device ID copied</translation>
+    </message>
+    <message>
+        <source>复制「%1」提示词</source>
+        <translation>Copy the %1 prompt</translation>
+    </message>
+    <message>
+        <source>复制 SSH 命令</source>
+        <translation>Copy SSH command</translation>
+    </message>
+    <message>
+        <source>复制设备 #%1 的 SSH 命令</source>
+        <translation>Copy SSH command for device #%1</translation>
+    </message>
+    <message>
+        <source>SSH 命令已复制</source>
+        <translation>SSH command copied</translation>
+    </message>
+    <message>
+        <source>无法复制 SSH 命令，请确认已安装 QuickDesk SSH 助手。</source>
+        <translation>The SSH command could not be copied. Check that the QuickDesk SSH helper is installed.</translation>
+    </message>
+</context>
 </TS>

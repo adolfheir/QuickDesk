@@ -698,6 +698,7 @@ ApplicationWindow {
         anchors.fill: parent
         mainController: root.mainController
         onConnectionFailed: function(message) { toast.show(message, QDToast.Type.Error) }
+        onCopied: function(message) { toast.show(message, QDToast.Type.Success) }
         onConfigurationSaved: function(restartRequired) {
             toast.show(restartRequired ? qsTr("服务器配置已保存，重启 QuickDesk 后本机将重新注册。")
                                        : qsTr("服务器配置已保存。"), QDToast.Type.Info)

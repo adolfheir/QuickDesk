@@ -133,6 +133,8 @@ public:
      */
     Q_INVOKABLE void copyToClipboard(const QString& text);
 
+    Q_INVOKABLE bool copySshCommand(const QString& deviceId);
+
     /**
      * @brief Copy device info (ID and access code) to clipboard
      */

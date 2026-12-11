@@ -2,13 +2,17 @@
 // QuickDesk Qt Application Entry Point
 
 #include <QApplication>
+#include <QByteArray>
 #include <QFontDatabase>
 #include <QIcon>
 #include <QQmlApplicationEngine>
 #include <QQmlContext>
+#include <QProcess>
 #include <QSharedMemory>
 #include <QJSEngine>
 #include <QtQuickControls2/QQuickStyle>
+
+#include <cstdio>
 
 #include "core/localconfigcenter.h"
 #include "core/userdatacenter.h"
@@ -30,9 +34,66 @@
 #include "viewmodel/connectionlistmodel.h"
 #include "language/languagemanage.h"
 #include "common/ProcessStatus.h"
+#include "common/SshProxy.h"
+
+namespace {
+
+int runSshProxy(int argc, char* argv[])
+{
+    QCoreApplication app(argc, argv);
+    const QString deviceId = argc == 3 ? QString::fromLocal8Bit(argv[2]) : QString();
+    if (!quickdesk::isSshDeviceId(deviceId)) {
+        std::fputs("Usage: QuickDesk --ssh-proxy <nine-digit device ID>\n", stderr);
+        return 1;
+    }
+
+    const QString helperPath = quickdesk::findSshProxyHelper();
+    if (helperPath.isEmpty()) {
+        std::fputs("QuickDesk SSH helper is unavailable.\n", stderr);
+        return 1;
+    }
+
+    auto& config = core::LocalConfigCenter::instance();
+    // Match the GUI's data path before setting an organization name.
+    if (!infra::ApplicationContext::instance().init() || !config.init()) {
+        std::fputs("Unable to load QuickDesk settings.\n", stderr);
+        return 1;
+    }
+    const QString serverUrl = config.signalingServerUrl();
+    const QString apiKey = config.apiKey();
+    if (serverUrl.isEmpty() || apiKey.isEmpty()) {
+        std::fputs("Configure a private signaling server in QuickDesk first.\n", stderr);
+        return 1;
+    }
+
+    auto environment = QProcessEnvironment::systemEnvironment();
+    environment.insert(QStringLiteral("QD_SSH_API_KEY"), apiKey);
+    environment.remove(QStringLiteral("QD_SSH_DEVICE_SECRET"));
+
+    QProcess proxy;
+    proxy.setProcessEnvironment(environment);
+    proxy.setInputChannelMode(QProcess::ForwardedInputChannel);
+    proxy.setProcessChannelMode(QProcess::ForwardedChannels);
+    proxy.start(helperPath, {QStringLiteral("proxy"), QStringLiteral("--server"), serverUrl,
+                             QStringLiteral("--device-id"), deviceId});
+    if (!proxy.waitForStarted()) {
+        std::fputs("Unable to start the QuickDesk SSH helper.\n", stderr);
+        return 1;
+    }
+    if (!proxy.waitForFinished(-1) || proxy.exitStatus() != QProcess::NormalExit) {
+        return 1;
+    }
+    return proxy.exitCode();
+}
+
+} // namespace
 
 int main(int argc, char *argv[])
 {
+    if (argc > 1 && QByteArray(argv[1]) == "--ssh-proxy") {
+        return runSshProxy(argc, argv);
+    }
+
     QSharedMemory sharedMemory("quick_coder_qdsm");
     // attach成功说明已经create过了，直接退出
     if (sharedMemory.attach()) {

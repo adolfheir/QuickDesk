@@ -8,6 +8,7 @@
 #include "../api/WebSocketServer.h"
 #include "../api/TrustHandler.h"
 #include "../api/OcrEngine.h"
+#include "../common/SshProxy.h"
 #include "infra/env/applicationcontext.h"
 #include "infra/log/log.h"
 #include "core/localconfigcenter.h"
@@ -605,8 +606,37 @@ void MainController::copyToClipboard(const QString& text)
     QClipboard* clipboard = QGuiApplication::clipboard();
     if (clipboard) {
         clipboard->setText(text);
-        LOG_INFO("Copied to clipboard: {}", text.toStdString());
+        LOG_INFO("Copied text to clipboard");
     }
+}
+
+bool MainController::copySshCommand(const QString& deviceId)
+{
+    if (!isSshDeviceId(deviceId) || !m_privateDeviceManager->configured()
+        || core::LocalConfigCenter::instance().apiKey().isEmpty() || findSshProxyHelper().isEmpty()) {
+        return false;
+    }
+
+    QString executable = QCoreApplication::applicationFilePath();
+    // OpenSSH expands percent escapes inside ProxyCommand before starting it.
+    executable.replace(QLatin1Char('%'), QStringLiteral("%%"));
+#ifdef Q_OS_WIN
+    executable = QLatin1Char('"') + executable + QLatin1Char('"');
+    const auto quoteShellArgument = [](QString value) {
+        return QLatin1Char('\'') + value.replace(QLatin1Char('\''), QStringLiteral("''")) + QLatin1Char('\'');
+    };
+#else
+    const auto quoteShellArgument = [](QString value) {
+        return QLatin1Char('\'') + value.replace(QLatin1Char('\''), QStringLiteral("'\\''")) + QLatin1Char('\'');
+    };
+    static const QRegularExpression simplePath(QStringLiteral("\\A[A-Za-z0-9_./-]+\\z"));
+    if (!simplePath.match(executable).hasMatch()) {
+        executable = quoteShellArgument(executable);
+    }
+#endif
+    const QString proxyOption = QStringLiteral("ProxyCommand=%1 --ssh-proxy %2").arg(executable, deviceId);
+    copyToClipboard(QStringLiteral("ssh -o %1 %2").arg(quoteShellArgument(proxyOption), deviceId));
+    return true;
 }
 
 void MainController::copyDeviceInfo()
