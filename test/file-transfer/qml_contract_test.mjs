@@ -48,6 +48,7 @@ function modelFixture() {
     };
     const scope = {
         transferViewReady: true,
+        detachedDeviceId: '',
         clientManager: {
             fileTransferTasks: [],
             clearCompletedFileTasks() { ++scope.clearRequests; },
@@ -75,12 +76,12 @@ test('same-name tasks from two sessions keep independent state and stable local 
     ];
     sync();
     assert.equal(rows.length, 2);
-    assert.equal(scope.opens, 1);
+    assert.equal(scope.opens, 0);
     scope.clientManager.fileTransferTasks[0].status = 'cancelled';
     sync();
     assert.equal(rows[0].status, 'cancelled');
     assert.equal(rows[1].status, 'uploading');
-    assert.equal(scope.opens, 1, 'progress updates must not reopen the drawer');
+    assert.equal(scope.opens, 0, 'progress updates must not open the drawer');
     scope.clientManager.fileTransferTasks = [scope.clientManager.fileTransferTasks[1]];
     sync();
     assert.deepEqual(rows.map(row => row.taskId), ['session-b-1']);
@@ -122,7 +123,7 @@ function keyboardFixture() {
     let fileClipboard = true;
     const scope = {
         root: {
-            inputEnabled: true, deviceId: 'a', filePasteKeyHeld: false, forwardedKeys: {},
+            ownsInput: true, groupArmed: false, inputEnabled: true, deviceId: 'a', filePasteKeyHeld: false, forwardedKeys: {},
             clientManager: {
                 setKeyboardCapture() {},
                 pasteFilesFromClipboard() { calls.push('paste'); return fileClipboard; },
@@ -182,7 +183,10 @@ test('upload dialog captures destination before a tab switch and does not add ad
         currentTabIndex: 0,
         connectionModel: { count: 2, deviceIdAt: index => ['a', 'b'][index] },
         fileDialog: { targetDeviceId: '', open() { calls.push('open'); } },
-        remoteWindow: { clientManager: { startFileUpload: (id, file) => calls.push([id, file]) } },
+        remoteWindow: {
+            get activeDeviceId() { return scope.connectionModel.deviceIdAt(scope.currentTabIndex); },
+            clientManager: { startFileUpload: (id, file) => calls.push([id, file]) },
+        },
     };
     handler(windowSource, 'onUploadFileRequested:', scope)();
     scope.currentTabIndex = 1;
